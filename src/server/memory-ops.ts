@@ -78,19 +78,29 @@ export function applyOps(
     op: Extract<z.infer<typeof reflectOp>, { op: 'add' }>,
     saved: Entry,
     created: boolean,
+    cited: typeof messages,
     evidence: typeof messages,
   ) => {
     if (!op.replaces?.length) return;
     const target = pathOf(saved);
-    const support = [...new Set(evidence.map(({ text }) => foldQuote(text)))].sort();
+    const texts = (items: typeof messages) =>
+      [...new Set(items.map(({ text }) => foldQuote(text)))].sort();
+    const support = texts(evidence);
+    const groups = [support];
+    if (evidence.length !== cited.length) groups.push(texts(cited));
+    if (support.length > 1) groups.push(...support.map((text) => [text]));
     for (const previous of op.replaces) {
       const entry = locate(tree, previous);
       if (!entry || previous === target || (origin === 'inferred' && entry.origin !== 'inferred'))
         continue;
-      const correction = createHash('sha256')
-        .update(JSON.stringify([previous, support]))
-        .digest('hex');
-      if (saved.corrections?.includes(correction)) continue;
+      const corrections = new Set(
+        groups.map((group) =>
+          createHash('sha256')
+            .update(JSON.stringify([previous, group]))
+            .digest('hex'),
+        ),
+      );
+      if (saved.corrections?.some((key) => corrections.has(key))) continue;
       const single =
         created &&
         op.replaces.length === 1 &&
@@ -99,7 +109,7 @@ export function applyOps(
         );
       if (!single) delete saved.revision;
       archive(tree, entry, 'superseded', now, single ? saved : target);
-      saved.corrections = [...(saved.corrections ?? []), correction];
+      saved.corrections = [...(saved.corrections ?? []), ...corrections];
       applied.push({ operation: 'archive', path: previous, text: entry.text });
     }
   };
@@ -122,7 +132,8 @@ export function applyOps(
       rejected.push('secret');
       continue;
     }
-    const sources = union((quoted.length ? quoted : cited).map((m) => m.id));
+    const evidence = quoted.length ? quoted : cited;
+    const sources = union(evidence.map((m) => m.id));
     const kept = quoted.length && quote && quote.length <= 400 ? quote : undefined;
     const targets = op.op === 'archive' ? [op.path] : op.replaces;
     if (targets?.some(changed)) {
@@ -169,7 +180,7 @@ export function applyOps(
       };
       tree.entries = [...tree.entries, entry];
     }
-    replace(op, entry, !match, cited);
+    replace(op, entry, !match, cited, evidence);
     if (!fits(tree)) {
       tree.entries = previous.entries;
       tree.archive = previous.archive;

@@ -3254,6 +3254,81 @@ test('a correction of a restored note does not also count as correcting the note
   assert.deepEqual(final.entries[0].sources, [ids[1], ids[2], ids[3]]);
 });
 
+test('changing citations on a repeated correction preserves the reused note and restore link', async (t) => {
+  const messages = [
+    { id: ids[1], text: 'Use SMS instead of email.' },
+    { id: ids[2], text: 'I work on the Atlas team.' },
+    { id: ids[3], text: 'Use SMS for updates.' },
+    { id: ids[4], text: 'Replace the weekly summary with SMS too.' },
+  ];
+  for (const [name, first, repeat, quote] of [
+    ['added context', [1], [1, 2], messages[0].text],
+    ['removed context', [1, 2], [1], messages[0].text],
+    ['changed context', [1, 2], [3, 1], messages[0].text],
+    ['broader match', [1], [1, 3], 'Use SMS'],
+    ['narrower match', [1, 3], [1], 'Use SMS'],
+  ] as const) {
+    await t.test(name, async () => {
+      const memory = createMemoryService({
+        pool: {} as pg.Pool,
+        ownerId: 'owner',
+        store: memoryObjectStore(),
+      });
+      const note = { area: 'preferences', slug: 'updates' };
+      const path = 'preferences/updates';
+      const correct = (m: readonly number[], quote: string) =>
+        memory.edit(
+          (tree) =>
+            applyOps(
+              tree,
+              [
+                {
+                  op: 'add',
+                  area: 'preferences',
+                  slug: 'sms',
+                  text: 'Prefers SMS updates.',
+                  replaces: [path],
+                  m,
+                  quote,
+                  sensitive: false,
+                },
+              ],
+              messages,
+              when,
+              'stated',
+            ),
+          { chat: null },
+        );
+      await memory.restate([{ ...note, text: 'Prefers email updates.' }]);
+      await correct(first, quote);
+      await memory.restate([{ ...note, text: 'Prefers weekly summaries.' }]);
+      const before = await memory.load();
+      const result = await correct(repeat, quote);
+      assert.deepEqual(result.rejected, []);
+      const after = await memory.load();
+      assert.deepEqual(after.archive, before.archive);
+      assert.deepEqual(
+        after.entries.find((item) => item.slug === 'updates'),
+        before.entries.find((item) => item.slug === 'updates'),
+      );
+      await memory.restore({ path, archived: when });
+      const undone = await memory.load();
+      assert.deepEqual(
+        undone.entries.map((item) => item.text),
+        ['Prefers weekly summaries.', 'Prefers email updates.'],
+      );
+      await memory.restore({ path: 'preferences/sms', archived: undone.archive[0].archived });
+      await correct([1, 4], messages[3].text);
+      const final = await memory.load();
+      assert.deepEqual(
+        final.entries.map((item) => item.text),
+        ['Prefers SMS updates.'],
+      );
+      assert.equal(final.archive.at(-1)?.text, 'Prefers weekly summaries.');
+    });
+  }
+});
+
 test('an unlinked correction cannot return alongside a newer preference after its path is vacated', async () => {
   const store = memoryObjectStore();
   const tree = treeOf(entry({ slug: 'updates', text: 'Prefers phone updates.' }));
