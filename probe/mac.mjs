@@ -64,13 +64,71 @@ async function open(label, { limit = 900_000, again = true } = {}) {
   };
 }
 
+const lima = async (args, input = '', timeout = 60_000) => {
+  const [name] = await readdir(join(home, '.nod-desktop'));
+  const child = execute(join(assets, 'lima/bin/limactl'), args, {
+    timeout,
+    maxBuffer: 16 * 1024 * 1024,
+    env: {
+      PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+      HOME: home,
+      LIMA_HOME: join(home, '.nod-desktop', name),
+    },
+  });
+  child.child.stdin.end(input);
+  return (await child).stdout.trim();
+};
+const guest = (script, timeout) =>
+  lima(['shell', 'nod', 'sudo', 'bash', '-uo', 'pipefail', '-s'], script, timeout);
+async function loadByHand() {
+  const seconds = {};
+  const samples = [];
+  let done = false;
+  const sampling = (async () => {
+    while (!done) {
+      samples.push(
+        await guest(
+          `cut -d' ' -f1-3 /proc/loadavg; vmstat 5 2 | tail -1; df -BM --output=used / | tail -1; ps -eo pcpu,comm --sort=-pcpu | sed -n 2,4p; grep -m1 'model name' /proc/cpuinfo; nproc`,
+          40_000,
+        ).then(
+          (value) => value.replace(/\s+/g, ' '),
+          (error) => error.message.slice(-160),
+        ),
+      );
+      await delay(60_000);
+    }
+  })();
+  for (const image of ['workspace', 'browser']) {
+    const started = Date.now();
+    const output = await guest(
+      `/usr/local/bin/docker load --input /opt/nod-assets/images/${image}.tar.zst 2>&1 | tail -2; dd if=/opt/nod-assets/images/${image}.tar.zst of=/dev/null bs=1M 2>&1 | tail -1`,
+      45 * 60_000,
+    ).catch((error) => error.message.slice(-300));
+    seconds[image] = Math.round((Date.now() - started) / 1000);
+    log({ image, seconds: seconds[image], output, samples: samples.splice(0) });
+  }
+  done = true;
+  await sampling;
+  return seconds;
+}
+
 await mkdir(home, { recursive: true });
 log({
   virtualization: await sh(
     '(sysctl kern.hv_support hw.model machdep.cpu.brand_string 2>&1 || true); sw_vers -productVersion; df -h / | tail -1',
   ),
 });
-const first = await open('first');
+const first = await open('first', { again: process.arch === 'arm64' });
+let loadedByHand;
+if (process.arch === 'x64' && first.attempts[0].step === 'workspace') {
+  loadedByHand = await loadByHand();
+  const from = first.one.events.length;
+  await first.one.send('retry');
+  first.attempts.push({
+    attempt: 'try again after the images were loaded by hand',
+    ...pick(await first.one.outcome(from, 900_000)),
+  });
+}
 log({ instances: await instances(), logs: await logs() });
 if (first.attempts.at(-1).type !== 'ready') {
   const error = first.attempts[0];
@@ -163,9 +221,63 @@ report({
   row: 'H6',
   platform,
   fault: 'none: first and second start on a hosted Intel Mac',
-  result: ready && same(markers) ? 'repaired' : 'stuck',
+  result: ready && same(markers) && !loadedByHand ? 'repaired' : 'stuck',
+  loadedByHand,
   seconds: first.seconds + second.seconds,
   attempts: [first.attempts, second.attempts],
   markers: [firstMarkers, markers],
   timeline: [first.timeline, second.timeline],
 });
+if (!ready) process.exit(0);
+await kill();
+const saved = `${home}-saved`;
+await sh(`rm -rf ${saved}; cp -Rpc ${home} ${saved}`);
+const state = join(data, 'desktop-runtime/state.json');
+const running = async (script) => {
+  const { one, attempts } = await open('inject', { again: false });
+  if (attempts[0].type !== 'ready') throw new Error(`Not ready: ${JSON.stringify(attempts)}`);
+  await guest(script);
+};
+const cases = [
+  ['K2-mac-idle-power', 'K2', 'everything killed while ready', () => running('true')],
+  ['V1-mac-state-empty', 'V1', 'desktop-runtime/state.json empty', () => writeFile(state, '')],
+  [
+    'V1-mac-lima-missing',
+    'V1',
+    'lima.yaml missing',
+    async () => rm(await sh(`ls ${home}/.nod-desktop/*/nod/lima.yaml`)),
+  ],
+  [
+    'V4-mac-error',
+    'V4',
+    'filesystem error made the guest root read-only, then the computer stopped',
+    () =>
+      running(`device=$(basename $(findmnt -no SOURCE /))
+bash -c 'exec 9>/var/tmp/probe-open; rm /var/tmp/probe-open; echo held >&9; exec sleep 300' >/dev/null 2>&1 </dev/null &
+sleep 1; sync; echo 1 > /sys/fs/ext4/$device/trigger_fs_error; sleep 1`),
+  ],
+];
+for (const [id, row, fault, inject] of cases) {
+  const base = { id, row, platform, fault };
+  await kill();
+  await sh(`rm -rf ${home}; cp -Rpc ${saved} ${home}`);
+  try {
+    await inject();
+    await kill();
+    const run = await open(id, { limit: 420_000 });
+    const good = run.attempts.at(-1).type === 'ready';
+    const kept = good ? await run.one.send('check', { value: marker }) : undefined;
+    await run.one.close();
+    log({ id, logs: await logs() });
+    report({
+      ...base,
+      result: !good ? 'stuck' : same(kept) ? 'repaired' : 'data-lost',
+      seconds: run.seconds,
+      attempts: run.attempts,
+      markers: kept,
+    });
+  } catch (error) {
+    report({ ...base, result: 'harness', error: error.message.slice(-800) });
+  }
+}
+process.exit(0);

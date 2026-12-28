@@ -109,7 +109,7 @@ jobs:
     if: needs.plan.outputs.mac != '[]'
     name: ${{ matrix.group.name }}
     runs-on: ${{ matrix.group.os }}
-    timeout-minutes: 60
+    timeout-minutes: 150
     concurrency: { group: 'probe-startup-linux-${{ matrix.group.name }}', cancel-in-progress: true }
     strategy:
       fail-fast: false
