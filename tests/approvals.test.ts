@@ -2132,6 +2132,27 @@ test(
         },
       );
 
+      await t.test('confirmation details with cut emoji or a NUL are saved readable', async () => {
+        const turn = await begin('Send the synthetic note.');
+        const result = await approvals.request(
+          turn,
+          'GMAIL_SEND_EMAIL',
+          email('details@example.test'),
+          {
+            details: { 'note\udc00': 'kept 👍 and\0end' },
+            prepareConfirmation: async () => ({ pageText: 'Synthetic page 😀 \ud83d' }),
+          },
+        );
+        assert.ok(result && typeof result === 'object' && appConfirmation in result);
+        const saved = await proposal(turn.turnId);
+        assert.equal(saved.status, 'pending');
+        assert.deepEqual(saved.details, {
+          'note\uFFFD': 'kept 👍 and\uFFFDend',
+          pageText: 'Synthetic page 😀 \uFFFD',
+        });
+        await finish(turn.turnId);
+      });
+
       await t.test(
         'a failed confirmation preflight keeps its reason without dispatch',
         async (t) => {
