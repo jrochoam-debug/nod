@@ -607,6 +607,7 @@ export function createAgentRuntime(dependencies: {
     const isMarker = (value: string) =>
       context.scheduledRun ? isScheduledQuietReply(value) : isNoReplyMarker(value);
     let silenced = false;
+    let quietSends = 0;
     let sharedFile = false;
     const isQuietNudgeReply = (value: string) => {
       if (isQuietReply(value)) return true;
@@ -653,6 +654,7 @@ export function createAgentRuntime(dependencies: {
         return { delivered: false, presentation: outcome, withheld: true };
       if (trimmed && !visual && isMarker(trimmed)) {
         silenced = true;
+        quietSends++;
         return { delivered: false, presentation: outcome, quiet: true };
       }
       if (
@@ -2143,7 +2145,7 @@ export function createAgentRuntime(dependencies: {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
-          const silencedBefore = silenced;
+          const quietSendsBefore = quietSends;
           try {
             await session!.prompt(
               instruct(
@@ -2174,7 +2176,7 @@ export function createAgentRuntime(dependencies: {
             !scheduleBlocked()
           ) {
             const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
-            const quietSend = silenced && !silencedBefore;
+            const quietSend = quietSends > quietSendsBefore;
             const text =
               (retryText && !isPlaceholder(retryText) ? retryText : '') ||
               (quietSend ? '' : undelivered);

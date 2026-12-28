@@ -5931,6 +5931,10 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     'No changes since last check NO_REPLY',
     'NO_REPLY — nothing new since the last check.',
     'NO_REPLY: nothing new',
+    'Nothing new. "NO_REPLY."',
+    'Nothing new. **NO_REPLY.**',
+    'Nothing new. `NO_REPLY.`',
+    'Nothing new... NO_REPLY...',
   ])
     for (const intent of [undefined, 'final']) {
       const quiet = await sendThenEnd({ text, ...(intent ? { intent } : {}) });
@@ -5946,6 +5950,8 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     '[no_reply] Synthetic alert: card locked. Call the bank now.',
     'Synthetic alert: card locked. Call the bank now.\nSubject: NO_REPLY',
     'Synthetic wire of $25,000 awaits approval. From: NO_REPLY',
+    'Synthetic fraud alert: $4,000 charge. Sent by NO_REPLY',
+    `NO_REPLY: ${'Synthetic digest item with a real update for the owner. '.repeat(5)}`.trim(),
   ]) {
     const alert = await sendThenEnd({ text });
     assert.deepEqual(alert.replies, [text], text);
@@ -6013,6 +6019,23 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.equal(declining, 2);
   assert.deepEqual(declinedAfterText.replies, []);
   assert.equal(declinedAfterText.result.status, 'succeeded');
+
+  let declinedTwice = 0;
+  const quietThenText = await fixture(async (tools, emit, _options, request) => {
+    declinedTwice++;
+    if (declinedTwice > 1) assert.match(request, /after a send_message that only said NO_REPLY/);
+    await call(tools, 'send_message', { text: 'NO_REPLY' });
+    emit({ type: 'message_start' });
+    emit({
+      type: 'final',
+      text:
+        declinedTwice > 1 ? '' : 'Checked the synthetic feed; prices unchanged since yesterday.',
+    });
+    emit({ type: 'message_end', status: 'succeeded' });
+  }, scheduled);
+  assert.equal(declinedTwice, 2);
+  assert.deepEqual(quietThenText.replies, []);
+  assert.equal(quietThenText.result.status, 'succeeded');
 
   const observed = await sendThenEnd({ text: 'NO_REPLY' }, (tools) =>
     call(tools, 'nod', {
