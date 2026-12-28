@@ -1,3 +1,7 @@
-storage+W11-fill-i
-storage+W11-fill-s
-storage+W11-fill-f
+disk
+guest
+services
+database
+app-k4
+app-d8-exit
+app-d7-profile
