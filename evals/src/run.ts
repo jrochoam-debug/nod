@@ -443,12 +443,11 @@ export function mergeScenarioAttempts(attempts: AttemptResult[]): AttemptResult 
       ...result.metrics,
       modelUsage: attempts.flatMap((attempt) => attempt.metrics?.modelUsage ?? []),
     };
-  if (attempts.some((attempt) => attempt.costUsd === null && !attempt.metrics)) {
-    result.costUsd = null;
-    delete result.budgetCostUsd;
-  } else if (result.costUsd !== null) {
-    result.budgetCostUsd = result.costUsd;
-    result.costUsd = attempts.reduce((sum, attempt) => sum + (attempt.costUsd ?? 0), 0);
+  if (result.costUsd !== null) {
+    result.budgetCostUsd ??= result.costUsd;
+    result.costUsd = attempts.some((attempt) => attempt.costUsd === null && !attempt.metrics)
+      ? null
+      : attempts.reduce((sum, attempt) => sum + (attempt.costUsd ?? 0), 0);
   }
   return result;
 }

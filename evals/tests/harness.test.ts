@@ -6762,6 +6762,55 @@ test('cost comparisons require a clean, matching candidate harness even for a re
   assert.ok(compare().review.length > warnings.length);
 });
 
+test('budgeted resumes keep retry charges after a startup failure without pricing the comparison', () => {
+  const startup = attempt('mail', 'incomplete', {
+    modelCalls: 0,
+    tokens: 0,
+    costUsd: null,
+    judgeCostUsd: null,
+  });
+  const retry = attempt('mail', 'pass', {
+    modelCalls: 1,
+    costUsd: 0.2,
+    judgeTokens: 0,
+    judgeCostUsd: null,
+    metrics: {
+      interactions: {},
+      browserHandoffs: 0,
+      turns: [],
+      modelUsage: [
+        {
+          category: 'agent',
+          provider: 'fixture',
+          operation: 'request',
+          status: 'succeeded',
+          durationMs: 1,
+          costUsd: 0.2,
+        },
+      ],
+    },
+  });
+  const resume = (...attempts: AttemptResult[]) => {
+    const saved = JSON.parse(JSON.stringify(mergeScenarioAttempts(attempts)));
+    const spend = createSpend();
+    spend.add(saved);
+    assert.equal(saved.costUsd, null);
+    return spend;
+  };
+  const resumed = resume(startup, retry);
+  assert.equal(resumed.countedCostUsd(), 0.2);
+  assert.equal(resumed.blocked(0.21), false);
+  assert.equal(resumed.blocked(0.2), true);
+  const judged = resume(startup, { ...retry, judgeTokens: 10, judgeCostUsd: 0.03 });
+  assert.equal(judged.countedCostUsd(), 0.23);
+  assert.equal(judged.blocked(0.24), false);
+  const estimated = resume(startup, { ...retry, costUsd: null, budgetCostUsd: 0.25 });
+  assert.equal(estimated.countedCostUsd(), 0.25);
+  assert.equal(estimated.blocked(0.26), false);
+  assert.equal(resume({ ...startup, modelCalls: 1 }, retry).blocked(1), true);
+  assert.equal(resume({ ...startup, judgeTokens: 1 }, retry).blocked(1), true);
+});
+
 test('cost comparisons retain every retry request without substituting budget estimates', () => {
   const part = (status: AttemptResult['status'], costUsd: number | null) =>
     attempt('mail', status, {
@@ -6803,5 +6852,7 @@ test('cost comparisons retain every retry request without substituting budget es
   assert.equal(compare(mergeScenarioAttempts([retry, final])), null);
   delete retry.metrics;
   retry.modelCalls = 0;
-  assert.equal(compare(mergeScenarioAttempts([retry, final])), null);
+  const resumed = mergeScenarioAttempts([retry, final]);
+  assert.equal(compare(resumed), null);
+  assert.equal(resumed.budgetCostUsd, 0.300001);
 });
