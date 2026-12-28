@@ -451,15 +451,14 @@ flows.storage = [
   },
 ];
 
-let old;
+const olds = {};
 const updated = profile('updated');
-async function oldComputer() {
-  if (!old) {
-    const tag = 'nod-v0.11.3';
+async function oldComputer(tag) {
+  if (!olds[tag]) {
     const folder = release(tag, ['nod-Setup-x64.exe', 'nod-Runtime-win32-x64.tar.gz']);
-    const target = join(root, 'old');
+    const target = join(root, tag);
     const pack = join(folder, 'nod-Runtime-win32-x64.tar.gz');
-    const setup = join(root, 'old-setup');
+    const setup = join(root, `${tag}-setup`);
     await mkdir(setup, { recursive: true });
     await sh('cmd.exe', ['/d', '/c', 'copy', join(folder, 'nod-Setup-x64.exe'), setup]);
     await sh(join(setup, 'nod-Setup-x64.exe'), ['/S', `/D=${target}`], { timeout: 900_000 });
@@ -471,7 +470,7 @@ async function oldComputer() {
     await discard(updated);
     const first = await attempt('U-baseline', tag, { dataRoot: updated, mark: true, ...versions });
     if (!usable(first)) throw new Error('The setup with the earlier release failed.');
-    old = await snapshot(updated, 'old');
+    olds[tag] = await snapshot(updated, tag);
     const hashes = await Promise.all(
       [versions.engine, engine].map(async (path) =>
         (await readJson(join(path, 'windows-runtime\\manifest.json'))).guest.sha256.slice(0, 12),
@@ -479,20 +478,24 @@ async function oldComputer() {
     );
     log(`Guest packs: ${hashes.join(' then ')}.`);
     if (hashes[0] === hashes[1]) throw new Error('Both releases have the same guest pack.');
-  } else await restore(old);
+  } else await restore(olds[tag]);
 }
 const filler = 'D:\\probe\\update-filler.bin';
-const update = (id, title, { interrupt, fault, heal, named }) => ({
+const update = (id, title, { interrupt, fault, heal, named, tag = 'nod-v0.11.3' }) => ({
   id,
   title,
   run: async () => {
-    await oldComputer();
+    await oldComputer(tag);
     const attempts = [];
     const go = async (label, options) => {
       attempts.push(await attempt(id, label, { dataRoot: updated, limit: 700_000, ...options }));
       return attempts.at(-1);
     };
-    if (interrupt) await interrupt(go);
+    if (interrupt) {
+      await interrupt(go);
+      if (attempts.at(-1).result !== 'killed')
+        throw new Error('Nod was ready before it could be killed, so the fault never happened.');
+    }
     await fault?.();
     const first = await go('1');
     const second = await go('2');
@@ -551,8 +554,9 @@ flows.update = [
     },
   ),
   update('C2', 'Killed during the image load after an update, then wsl --shutdown', {
+    tag: 'nod-v0.10.17',
     interrupt: async (go) => {
-      await go('killed', { kill: reached(/Preparing your workspace/, 5000) });
+      await go('killed', { kill: reached(/Preparing your (?:workspace|browser)/, 4000) });
       await wsl(['--shutdown']);
     },
   }),
