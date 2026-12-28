@@ -17,14 +17,24 @@ ${docker} image rm -f $(${docker} image ls -q --no-trunc | sort -u) >/dev/null
 sync; fstrim / || true`;
 const state = (ctx) => join(ctx.control, 'state.json');
 const lima = async (ctx) => join(await ctx.instance(), 'lima.yaml');
-const session = async (ctx, script, power = false) => {
-  const app = ctx.app('inject');
+const session = async (ctx, script, power = false, options = {}) => {
+  const app = ctx.app('inject', options);
   const ready = await app.outcome();
   if (ready.type !== 'ready')
     throw new Error(`The computer was not ready before the fault: ${JSON.stringify(pick(ready))}`);
   log({ injected: (await ctx.guest(script)).slice(-600) });
   if (!power) await app.close();
   await ctx.powerLoss();
+};
+const oldSession = async (ctx, script) => {
+  const current = ctx.current;
+  const code = process.env.PROBE_OLD_CODE_DIR;
+  ctx.current = ctx.old;
+  try {
+    await session(ctx, script, true, { version: ctx.old, code, env: { PROBE_RESOURCES: code } });
+  } finally {
+    ctx.current = current;
+  }
 };
 const filesystemError = `
 device=$(basename $(findmnt -no SOURCE /))
@@ -200,6 +210,15 @@ export const faults = [
     fault: 'filesystem error made the guest root read-only, then the computer stopped',
     reopen: false,
     inject: (ctx) => session(ctx, filesystemError, true),
+  },
+  {
+    id: 'V4-error-old',
+    row: 'V4',
+    base: 'old',
+    limit: 900,
+    reopen: false,
+    fault: 'the same filesystem error in a computer that only an older release has started',
+    inject: (ctx) => oldSession(ctx, filesystemError),
   },
   {
     id: 'V4-once',

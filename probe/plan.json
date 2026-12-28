@@ -26,6 +26,11 @@
       "faults": "V4-superblock,V4-ssh,V4-error"
     },
     {
+      "name": "boot-old",
+      "faults": "V4-error-old",
+      "old": "0.11.0"
+    },
+    {
       "name": "boot-experiment",
       "faults": "X1"
     },
