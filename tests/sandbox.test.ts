@@ -1120,13 +1120,24 @@ test('a command Docker refuses before it starts names the reason, and the next c
       () => assert.fail('The command should not finish.'),
       (error: Error) => error,
     );
-    assert.match(
+    assert.equal(
       failed.message,
-      new RegExp(
-        `^The workspace command ${message} \\(exit code 1: ….{250,}${reason.replace(/[[\]]/g, '\\$&')}\\)\\.$`,
-      ),
+      `The workspace command ${message} (exit code 1: …${traceback.replace(/\s+/g, ' ').trim().slice(-299)}).`,
     );
   }
+
+  await assert.rejects(emit([], 'OSError: token=synthetic-secret-value-0123 refused\n', 1), {
+    message:
+      'The workspace command did not run: its command stream closed before the supervisor started (exit code 1: OSError: token=[redacted] refused).',
+  });
+
+  logged.length = 0;
+  await assert.rejects(
+    logging(() => emit(['OCI runtime exec failed: first\n', 'second line\n'])),
+    { message: refused('OCI runtime exec failed: first') },
+  );
+  for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(logged.length, 1);
 
   const output = Buffer.from('synthetic command output '.repeat(40)).toString('base64');
   const midFrame = `{"type":"stdout","data":"${output}`;
@@ -4082,6 +4093,7 @@ test('docker workspace polls through transient daemon or container restarts with
       'unexpected EOF',
       'write EPIPE',
       'read: connection reset by peer',
+      `read: connection reset by peer\n${'synthetic trailing diagnostic '.repeat(14)}`,
     ].map((stop) => ({ initial: 'unexpected EOF', stop, withReady: true })),
     {
       initial:

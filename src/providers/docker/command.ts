@@ -369,11 +369,15 @@ function refusal(details: string[]) {
   return { reason: refusals.find(([, pattern]) => pattern.test(text))?.[0] ?? 'other' };
 }
 
+const daemonUnavailable =
+  /cannot connect to the docker daemon|failed to connect to the docker api|is the docker daemon running|error during connect|runtime unavailable\b|(?:write|unexpected) eof|\b(?:EPIPE|ECONNRESET)\b|connection (?:refused|reset by peer)|container .* is not running|no such container|container .* is restarting/i;
+
 export class WorkspaceCommandError extends Error {
   stop?: (signal?: AbortSignal) => Promise<void>;
   constructor(
     readonly uncertain: boolean,
     message: string,
+    readonly daemonUnavailable = false,
   ) {
     super(message);
   }
@@ -797,7 +801,13 @@ function runSupervisedCommand(options: {
       cleanup();
       child.stdin.destroy();
       child.kill('SIGKILL');
-      reject(new WorkspaceCommandError(uncertain, message));
+      reject(
+        new WorkspaceCommandError(
+          uncertain,
+          message,
+          daemonUnavailable.test(`${message}\n${stderr}`),
+        ),
+      );
     };
     const notRun = (reason: string, ...details: string[]) => {
       logFailure('workspace_command_not_run', new Error(reason), refusal(details));
