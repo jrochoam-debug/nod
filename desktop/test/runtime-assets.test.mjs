@@ -4296,6 +4296,123 @@ test('first-start recovery survives failed starts, cancellation, interrupted cre
   }
 });
 
+test('a damaged computer configuration is rebuilt from the computer on disk without touching its disk', async (t) => {
+  const password = '3'.repeat(64);
+  for (const scenario of [
+    { name: 'empty file', content: () => '' },
+    {
+      name: 'cut-off file',
+      content: (limaHome) => JSON.stringify({ version: 1, limaHome, port: 54329 }).slice(0, 24),
+    },
+    {
+      name: 'missing password',
+      content: (limaHome) => JSON.stringify({ version: 1, limaHome, port: 54329 }),
+      port: 54329,
+    },
+    {
+      name: 'missing location',
+      content: () => JSON.stringify({ version: 1, port: 54329, password }),
+    },
+    {
+      name: 'valid file',
+      content: (limaHome) => JSON.stringify({ version: 1, limaHome, port: 54329, password }),
+      valid: true,
+    },
+    { name: 'unreadable file', unreadable: true, error: /could not read .*\(EISDIR\)/ },
+    {
+      name: 'another computer',
+      content: (limaHome) =>
+        JSON.stringify({ version: 1, limaHome: `${limaHome}0`, port: 54329, password }),
+      error: /identity changed/,
+    },
+    { name: 'another computer home', content: () => '', other: true, error: /can’t tell/ },
+    { name: 'pending move', content: () => '', pendingMove: true, error: /move out/ },
+  ]) {
+    await t.test(scenario.name, async () => {
+      const root = await mkdtemp(join(tmpdir(), 'nod-guest-damaged-state-'));
+      t.after(() => rm(root, { recursive: true, force: true }));
+      const assets = join(root, 'assets');
+      const dataRoot = join(root, 'profile');
+      const controlRoot = join(dataRoot, 'desktop-runtime');
+      const statePath = join(controlRoot, 'state.json');
+      const identity = createHash('sha256').update(dataRoot).digest('hex').slice(0, 12);
+      const limaHome = join(root, '.nod-desktop', identity);
+      await mkdir(join(limaHome, 'nod'), { recursive: true });
+      await mkdir(join(assets, 'lima/bin'), { recursive: true });
+      await mkdir(controlRoot, { recursive: true });
+      if (scenario.other) await mkdir(join(root, '.nod-desktop', '0'.repeat(12)));
+      await writeFile(join(assets, 'lima/bin/limactl'), 'Synthetic Lima executable');
+      await writeFile(
+        join(assets, 'manifest.json'),
+        JSON.stringify({
+          version: 1,
+          platform: `darwin-${process.arch}`,
+          guest: { file: 'guest.img', sha256: '1'.repeat(64) },
+          dockerGuest: { file: 'docker-guest.tar.gz', sha256: '2'.repeat(64) },
+          images: [],
+        }),
+      );
+      await writeFile(
+        join(limaHome, 'nod/lima.yaml'),
+        JSON.stringify({
+          mounts: [{ location: assets, mountPoint: '/opt/nod-assets', writable: false }],
+          portForwards: [{ guestIP: '127.0.0.1', guestPort: 54329, hostPort: 54400 }],
+        }),
+      );
+      const disk = join(limaHome, 'nod/disk');
+      await writeFile(disk, 'Synthetic owner data');
+      const original = scenario.unreadable ? undefined : scenario.content(limaHome);
+      if (scenario.unreadable) await mkdir(statePath);
+      else await writeFile(statePath, original);
+      const calls = [];
+      const prepare = await macRuntimePrepare(root, assets, {
+        totalmem: () => 16 * 1024 ** 3,
+        execute: async (command, args) => {
+          calls.push(args[0]);
+          return '';
+        },
+        finishRuntime: async () => 'ready',
+      });
+      const attempt = prepare(
+        {
+          dataRoot,
+          resourcesPath: root,
+          preserveRuntimeCache: true,
+          database: { pendingMove: scenario.pendingMove ?? false },
+        },
+        () => {},
+      );
+      const kept = async () =>
+        (await readdir(controlRoot)).filter((name) => name.startsWith('state.json.damaged-'));
+      if (scenario.error) {
+        await assert.rejects(attempt, scenario.error);
+        if (!scenario.unreadable) assert.equal(await readFile(statePath, 'utf8'), original);
+        assert.deepEqual(await kept(), []);
+      } else {
+        assert.equal(await attempt, 'ready');
+        const saved = JSON.parse(await readFile(statePath, 'utf8'));
+        assert.equal(saved.limaHome, limaHome);
+        assert.equal(saved.initializing, false);
+        assert.equal(saved.damaged, undefined);
+        assert.match(saved.password, /^[a-f0-9]{64}$/);
+        if (scenario.valid) {
+          assert.equal(saved.port, 54329);
+          assert.equal(saved.password, password);
+          assert.deepEqual(await kept(), []);
+        } else {
+          assert.equal(saved.port, scenario.port ?? 54400);
+          const [copy] = await kept();
+          assert.equal(await readFile(join(controlRoot, copy), 'utf8'), original);
+          assert.equal((await stat(join(controlRoot, copy))).mode & 0o777, 0o600);
+        }
+      }
+      assert.equal(await readFile(disk, 'utf8'), 'Synthetic owner data');
+      assert.equal(calls.includes('delete'), false);
+      assert.equal(calls.includes('create'), false);
+    });
+  }
+});
+
 test('Mac runtime updates stop the old guest before changing its assets mount or low-memory allocation', async (t) => {
   for (const initial of [
     'Running',
