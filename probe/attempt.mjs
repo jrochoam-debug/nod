@@ -126,6 +126,13 @@ async function databaseMarker(url) {
       await client.query('CREATE TABLE IF NOT EXISTS probe_marker (value integer NOT NULL)');
       await client.query('DELETE FROM probe_marker');
       await client.query('INSERT INTO probe_marker VALUES (42)');
+      if (config.owner)
+        await client.query(
+          `INSERT INTO account_settings(owner_id,onboarding_completed,bots_intro_seen,usage_data)
+           VALUES ($1,true,true,false) ON CONFLICT (owner_id) DO UPDATE
+           SET onboarding_completed=true,bots_intro_seen=true,usage_data=false`,
+          [config.owner],
+        );
     });
   return query(url, async (client) =>
     (await client.query('SELECT value FROM probe_marker')).rows[0]?.value === 42

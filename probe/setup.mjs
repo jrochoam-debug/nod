@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { freeBytes, installed, log, ps, release, sh, wsl } from './harness.mjs';
 
@@ -14,10 +14,14 @@ log(
 );
 const pack = join(release(tag, [runtime]), runtime);
 appendFileSync(process.env.GITHUB_ENV, `PROBE_PACK=${pack}\n`);
-const started = Date.now();
-await sh(join(setup, 'nod-Setup-x64.exe'), ['/S', `/D=${installed}`], { timeout: 900_000 });
-if (!existsSync(join(installed, 'nod.exe'))) throw new Error('Nod was not installed.');
-log(`Installed in ${Math.round((Date.now() - started) / 1000)} s.`);
+const group = process.argv[2];
+if (group.startsWith('app-')) linkSync(pack, join(setup, runtime));
+if (!/^app-(h3|s2|w9)/.test(group)) {
+  const started = Date.now();
+  await sh(join(setup, 'nod-Setup-x64.exe'), ['/S', `/D=${installed}`], { timeout: 900_000 });
+  if (!existsSync(join(installed, 'nod.exe'))) throw new Error('Nod was not installed.');
+  log(`Installed in ${Math.round((Date.now() - started) / 1000)} s.`);
+}
 for (const drive of ['C:\\', 'D:\\'])
   if (existsSync(drive))
     log(`${drive} has ${Math.round((await freeBytes(drive)) / 1024 ** 3)} GB free.`);

@@ -34,7 +34,7 @@ export const main = join(process.env.APPDATA, 'nod-probe\\profiles\\local');
 const identity = distributionOf(main).slice(4);
 const control = join(main, 'desktop-runtime');
 const database = join(main, 'database');
-const both = ['database', 'workspace'];
+export const both = ['database', 'workspace'];
 const GB = 1024 ** 3;
 const system32 = join(process.env.SYSTEMROOT, 'System32');
 
@@ -47,13 +47,13 @@ const overwrite = async (path, bytes, position = 0) => {
     await file.close();
   }
 };
-const zeroed = async (path) => writeFile(path, Buffer.alloc((await stat(path)).size));
+export const zeroed = async (path) => writeFile(path, Buffer.alloc((await stat(path)).size));
 const diskFile = async () => join((await disk(main)) ?? (await savedPath()), 'ext4.vhdx');
 const savedPath = async () => (await readJson(statePath(main))).computerPath;
 const filler = join(root, 'filler.bin');
 const emptyC = () => rm(filler, { force: true });
 
-const startDocker = `python3 /usr/local/lib/nod/windows-guest.py start <<< '{"identity":"${identity}"}'`;
+export const startDocker = `python3 /usr/local/lib/nod/windows-guest.py start <<< '{"identity":"${identity}"}'`;
 const stopDocker = 'pkill -x dockerd; while pgrep -x dockerd > /dev/null; do sleep 0.3; done';
 const inGuest = async (script) => {
   log(`  ${(await guest(main, `${script}\nsync`)).slice(-600)}`);
@@ -66,6 +66,8 @@ export const clean = {
   id: 'H-clean',
   title: 'A clean first setup, then a second start',
 };
+
+const coded = ({ code }) => /^(NOD|RUNTIME)_/.test(code ?? '');
 
 export const groups = {
   data: [
@@ -231,7 +233,7 @@ export const groups = {
       id: 'W12-docker',
       title: 'docker.exe is missing from the Nod folder',
       keep: both,
-      named: (result) => /docker\.exe/i.test(result.message),
+      named: (result) => coded(result) && /docker\.exe/i.test(result.message),
       inject: () => rename(tool, `${tool}.away`),
       heal: () => rename(`${tool}.away`, tool),
     },
@@ -239,7 +241,7 @@ export const groups = {
       id: 'W12-manifest',
       title: 'windows-runtime/manifest.json is missing from the Nod folder',
       keep: both,
-      named: (result) => /manifest\.json/i.test(result.message),
+      named: (result) => coded(result) && /manifest\.json/i.test(result.message),
       inject: () => rename(manifest, `${manifest}.away`),
       heal: () => rename(`${manifest}.away`, manifest),
     },
@@ -640,7 +642,7 @@ groups.database = [
     id: 'W12-libpq',
     title: 'libpq.dll is missing from the Nod folder',
     dataRoot: join(root, 'libpq\\profile'),
-    named: (result) => Boolean(result.code) && /libpq\.dll/i.test(result.message),
+    named: (result) => coded(result) && /libpq\.dll/i.test(result.message),
     inject: () => rename(library, `${library}.away`),
     heal: () => rename(`${library}.away`, library),
   },
@@ -649,7 +651,7 @@ groups.database = [
     id: 'W12-initdb',
     title: 'initdb.exe is blocked for this account',
     dataRoot: join(root, 'initdb\\profile'),
-    named: (result) => Boolean(result.code) && /initdb/i.test(result.message),
+    named: (result) => coded(result) && /initdb/i.test(result.message),
     inject: () => sh('icacls.exe', [initdb, '/deny', '*S-1-1-0:(X)']),
     heal: () => sh('icacls.exe', [initdb, '/remove:d', '*S-1-1-0']),
   },

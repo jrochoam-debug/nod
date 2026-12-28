@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = 'C:\\probe';
+const spare = 'D:\\probe';
 export const installed = join(process.env.LOCALAPPDATA, 'Programs\\nod');
 export const engine = join(installed, 'resources\\engine');
 export const app = join(installed, 'resources\\app');
@@ -152,7 +153,7 @@ export const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'))
 export async function stopEverything() {
   await quiet(
     ps(
-      "Get-Process postgres,initdb,pg_ctl -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*\\resources\\engine\\postgres\\*' } | Stop-Process -Force -ErrorAction SilentlyContinue",
+      "Get-Process postgres,initdb,pg_ctl -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*\\resources\\engine\\postgres\\*' } | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0",
     ),
   );
   await quiet(wsl(['--shutdown'], { timeout: 120_000 }));
@@ -185,7 +186,7 @@ export async function snapshot(dataRoot, name) {
   await stopEverything();
   const started = Date.now();
   const basePath = await disk(dataRoot);
-  await mirror(dataRoot, join(root, 'saved', name));
+  await mirror(dataRoot, join(spare, 'saved', name));
   log(`Saved ${name} in ${Math.round((Date.now() - started) / 1000)} s (disk in ${basePath}).`);
   return { dataRoot, name, basePath };
 }
@@ -194,7 +195,7 @@ export async function restore({ dataRoot, name, basePath }) {
   await stopEverything();
   const started = Date.now();
   await quiet(forget(dataRoot));
-  await mirror(join(root, 'saved', name), dataRoot);
+  await mirror(join(spare, 'saved', name), dataRoot);
   await wsl(['--import-in-place', distributionOf(dataRoot), join(basePath, 'ext4.vhdx')]);
   await wsl(['--shutdown']);
   log(`Restored ${name} in ${Math.round((Date.now() - started) / 1000)} s.`);
@@ -259,11 +260,17 @@ export async function attempt(fault, label, options) {
     if (handsOff && !healed && has('error')) {
       await onError?.();
       healed = Date.now();
-      log(`  The fault is gone. Waiting up to ${handsOff / 1000} s without a click.`);
+      log(`  The first error came. Waiting up to ${handsOff / 1000} s without a click.`);
     }
-    if (healed && !has('ready') && !has('click') && Date.now() - healed > handsOff) {
+    if (healed && !has('ready') && Date.now() - Math.max(healed, seen.at(-1).at) > handsOff) {
+      if (has('click')) {
+        outcome = 'idle';
+        await killTree(pid);
+        break;
+      }
       log('  Nothing happened, so the owner selects Try again.');
       await writeFile(`${out}.click`, '');
+      healed = Date.now();
     }
     if (Date.now() - started > limit) {
       outcome = 'time-limit';
@@ -328,7 +335,7 @@ export async function attempt(fault, label, options) {
 }
 
 export function release(name, patterns) {
-  const folder = join(root, 'packs', name);
+  const folder = join(spare, 'packs', name);
   mkdirSync(folder, { recursive: true });
   execFileSync(
     'gh',
@@ -355,7 +362,7 @@ export async function report(value) {
 }
 
 export async function secondDrive(letter, { size = 24_576, format = 'ntfs' } = {}) {
-  const file = join(root, `drive-${letter}.vhdx`);
+  const file = join(spare, `drive-${letter}.vhdx`);
   const script = async (lines) => {
     const path = join(root, `diskpart-${randomBytes(4).toString('hex')}.txt`);
     await writeFile(path, `${lines.join('\r\n')}\r\n`);
@@ -365,7 +372,7 @@ export async function secondDrive(letter, { size = 24_576, format = 'ntfs' } = {
       await rm(path, { force: true });
     }
   };
-  await mkdir(root, { recursive: true });
+  await mkdir(spare, { recursive: true });
   await script([
     `create vdisk file="${file}" maximum=${size} type=expandable`,
     `select vdisk file="${file}"`,

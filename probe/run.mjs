@@ -21,7 +21,11 @@ import {
   stopEverything,
   wsl,
 } from './harness.mjs';
-import { clean, groups, main, small } from './faults.mjs';
+import { clean, groups as standard, main, small } from './faults.mjs';
+import { apps } from './app.mjs';
+import { flows } from './flows.mjs';
+
+const groups = { ...standard, ...flows, ...apps };
 
 mkdirSync(root, { recursive: true });
 const group = process.argv[2];
@@ -49,7 +53,10 @@ function judge(fault, attempts, problem) {
     (value) =>
       value?.result === 'ready' && fault.keep.some((name) => unusable(value.markers?.[name])),
   );
-  if (good(first) || good(second)) return problem ? ['stuck', problem] : ['repaired'];
+  if (good(first) || good(second))
+    return problem
+      ? ['stuck', problem]
+      : ['repaired', good(first) ? undefined : 'attempt 1 failed'];
   if (unusableReady) return ['stuck', 'Nod said ready, but the workspace did not work'];
   if (fault.named) {
     const named = [first, second]
@@ -111,17 +118,23 @@ async function run(fault) {
     return context.last;
   };
   log(`\n=== ${fault.id}: ${fault.title}`);
-  if (fault.run) return fault.run({ context, go, attempt, dataRoot });
+  if (fault.run)
+    return fault.run({
+      baseline: async () => {
+        await baseline();
+        dirty = true;
+      },
+    });
   if (dataRoot === main) await baseline();
   if (fault.row) {
     await rm(small, { recursive: true, force: true });
     const made = await attempt(fault.id, 'prepare', { ...options, mark: true });
     if (made.markers?.database !== 'present') throw new Error('The database baseline failed.');
   }
-  if (fault.mark) await mkdir(dataRoot, { recursive: true });
   try {
     dirty ||= dataRoot === main;
     await fault.inject?.(context);
+    if (fault.mark) await mkdir(dataRoot, { recursive: true });
     if (fault.lifecycle) {
       await go('1');
       await go('hands-off', {
