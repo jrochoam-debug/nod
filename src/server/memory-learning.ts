@@ -214,6 +214,8 @@ export function createMemoryLearning(options: {
       ...messages.filter((message) => message.id === sourceMessageId),
     ];
     const said = numbered(ordered);
+    const timeoutSignal = AbortSignal.timeout(15_000);
+    const effectiveSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     const ask = async () =>
       answer.safeParse(
         await options.curator.curate(
@@ -227,13 +229,13 @@ export function createMemoryLearning(options: {
               earlier: said.slice(0, -1),
             },
           },
-          signal,
+          effectiveSignal,
         ),
       );
     let reply = await ask();
-    signal?.throwIfAborted();
+    effectiveSignal.throwIfAborted();
     if (!reply.success) reply = await ask();
-    signal?.throwIfAborted();
+    effectiveSignal.throwIfAborted();
     if (!reply.success)
       throw new Error('The memory model gave no usable answer. Nothing was saved.');
     const changes = await commit((client) =>

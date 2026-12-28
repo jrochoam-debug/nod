@@ -122,6 +122,7 @@ export interface RuntimeContext {
   modelChosen?: boolean;
   delegateModel?: ModelSelection;
   channel?: string;
+  jarvis?: boolean;
   runtimeHost?: 'desktop' | 'server';
   timeZone?: string;
   locale?: string;

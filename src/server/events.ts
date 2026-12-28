@@ -15,8 +15,19 @@ type DeltaEvent = {
 type ActivityEvent = { type: 'activity'; ownerId: string; items: Activity[] };
 type TraceEvent = { type: 'trace'; ownerId: string; turnId: string };
 type ChromeEvent = { type: 'chrome'; ownerId: string };
+type JarvisWindowEvent = {
+  type: 'jarvis_window';
+  ownerId: string;
+  activeWindowId: string | null;
+};
 export type ServerEvent =
-  { type: 'refresh' } | { type: 'working' } | DeltaEvent | ActivityEvent | TraceEvent | ChromeEvent;
+  | { type: 'refresh' }
+  | { type: 'working' }
+  | DeltaEvent
+  | ActivityEvent
+  | TraceEvent
+  | ChromeEvent
+  | JarvisWindowEvent;
 
 export const events = new EventEmitter<{ event: [ServerEvent] }>();
 events.setMaxListeners(50);

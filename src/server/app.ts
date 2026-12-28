@@ -1182,7 +1182,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         artifactView(result.rows.find((artifact) => artifact.id === id)!),
       ),
       {
-        channel: 'web',
+        channel: input.channel ?? 'web',
         displayText: input.displayText,
         mentions: input.mentions,
         replyToMessageId: input.replyToMessageId,
@@ -1220,7 +1220,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ? { type: 'refresh' }
       : event.type === 'activity' && event.ownerId === ownerId
         ? { type: 'activity', items: event.items }
-        : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
+        : event.type === 'delta' &&
+            event.ownerId === ownerId &&
+            (event.channel === 'web' || event.channel === 'web:jarvis')
           ? {
               type: 'delta',
               threadId: event.threadId,
@@ -1234,7 +1236,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
             ? { type: 'trace', turnId: event.turnId }
             : event.type === 'chrome' && event.ownerId === ownerId
               ? { type: 'chrome' }
-              : undefined;
+              : event.type === 'jarvis_window' && event.ownerId === ownerId
+                ? { type: 'jarvis_window', activeWindowId: event.activeWindowId }
+                : undefined;
   const eventStreams = new Set<ServerResponse>();
   let keepalive: ReturnType<typeof setInterval> | undefined;
   const writable = (stream: ServerResponse) => !stream.destroyed && !stream.writableEnded;
@@ -1242,7 +1246,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
     if (!eventStreams.size && !revision) return;
     const payload = clientEvent(event);
     if (!payload) return;
-    if (event.type !== 'trace' && event.type !== 'chrome') revision = undefined;
+    if (event.type !== 'trace' && event.type !== 'chrome' && event.type !== 'jarvis_window')
+      revision = undefined;
     if (!eventStreams.size) return;
     const frame = `data: ${JSON.stringify(payload)}\n\n`;
     for (const stream of eventStreams) {

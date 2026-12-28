@@ -1,3 +1,4 @@
+import { languageCodeForVoice } from '../shared/jarvis.ts';
 import type { LocalSpeechControls, SpeechProvider } from '../ports/speech.ts';
 import type { ProviderUsageEvent } from '../ports/provider-usage.ts';
 
@@ -7,7 +8,7 @@ export interface SpeechRouterInput {
   openRouterTranscription: {
     configured: boolean;
     transcribe(
-      audio: { bytes: Uint8Array; mimeType: string; name: string },
+      audio: { bytes: Uint8Array; mimeType: string; name: string; language?: string },
       signal?: AbortSignal,
       report?: (usage: ProviderUsageEvent) => void,
     ): Promise<string>;
@@ -83,8 +84,12 @@ export function createSpeechRouter({
       const voice = await selectedVoice();
       const local = voice?.startsWith('local:');
       signal?.throwIfAborted();
+      const forcedLocalAudio = {
+        ...audio,
+        language: audio.language ?? languageCodeForVoice(voice),
+      };
       return local
-        ? localSpeech.transcribe!(audio, signal, report)
+        ? localSpeech.transcribe!(forcedLocalAudio, signal, report)
         : voice?.startsWith('elevenlabs-direct:')
           ? elevenLabsSpeech.transcribe!(audio, signal, report)
           : openAISpeech.configured
@@ -93,7 +98,7 @@ export function createSpeechRouter({
               ? openRouterTranscription.transcribe(audio, signal, report)
               : elevenLabsSpeech.configured
                 ? elevenLabsSpeech.transcribe!(audio, signal, report)
-                : localSpeech.transcribe!(audio, signal, report);
+                : localSpeech.transcribe!(forcedLocalAudio, signal, report);
     },
   };
 }

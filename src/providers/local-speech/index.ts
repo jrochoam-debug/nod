@@ -20,7 +20,7 @@ interface LocalSpeechStatus {
 type Request =
   | { method: 'prepare'; transcription: boolean }
   | { method: 'synthesize'; text: string; voice: string }
-  | { method: 'transcribe'; bytes: Uint8Array; mimeType: string };
+  | { method: 'transcribe'; bytes: Uint8Array; mimeType: string; language?: string };
 
 type Reply =
   { type: 'ready' } | { type: 'audio'; bytes: Uint8Array } | { type: 'text'; text: string };
@@ -272,7 +272,7 @@ export function createLocalSpeechProvider(options: {
       provider: 'local',
       category: 'agent',
       operation,
-      model: operation === 'synthesize' ? 'kokoro-82m' : 'whisper-base',
+      model: operation === 'synthesize' ? 'kokoro-82m' : 'whisper-small',
       status: 'failed',
       durationMs: 0,
       costUsd: 0,
@@ -413,7 +413,12 @@ export function createLocalSpeechProvider(options: {
         throw new SpeechProviderError('The recording is too large.');
       return measured('transcribe', report, signal, async () => {
         const reply = await call(
-          { method: 'transcribe', bytes: audio.bytes, mimeType: audio.mimeType },
+          {
+            method: 'transcribe',
+            bytes: audio.bytes,
+            mimeType: audio.mimeType,
+            ...(audio.language ? { language: audio.language } : {}),
+          },
           signal,
         );
         if (reply.type !== 'text') throw new SpeechProviderError('Local transcription failed.');

@@ -235,6 +235,7 @@ process.on('message', async (raw: unknown) => {
     voice?: string;
     bytes?: Uint8Array;
     mimeType?: string;
+    language?: string;
     transcription?: boolean;
   };
   if (!Number.isSafeInteger(message.id) || busy) return;
@@ -252,7 +253,17 @@ process.on('message', async (raw: unknown) => {
         typeof message.mimeType === 'string'
       ) {
         const samples = await decodeLocalAudio(message.bytes, message.mimeType);
-        const language = await detectLanguage(samples);
+        const forced =
+          typeof message.language === 'string'
+            ? message.language.trim().toLowerCase().split(/[-_]/)[0]
+            : '';
+        let peak = 0;
+        for (let i = 0; i < samples.length; i += 8) {
+          const level = Math.abs(samples[i]!);
+          if (level > peak) peak = level;
+        }
+        if (peak < 0.002) throw new Error('silence');
+        const language = /^[a-z]{2,3}$/.test(forced) ? forced : await detectLanguage(samples);
         const result = await transcriber!(samples, {
           chunk_length_s: 30,
           stride_length_s: 5,

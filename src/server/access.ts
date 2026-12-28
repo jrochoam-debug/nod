@@ -73,6 +73,7 @@ export function registerLocalAccess(
             ?.slice(cookie.length + 1);
   const pages = new Set([
     '/',
+    '/jarvis',
     '/tasks',
     '/memory',
     '/usage',
@@ -145,7 +146,8 @@ export function registerLocalAccess(
       connectionBridge ||
       (!desktop &&
         ((request.method === 'POST' && path === '/api/access') ||
-          (request.method === 'GET' && path === '/api/privacy')));
+          (request.method === 'GET' && path === '/api/privacy') ||
+          (request.method === 'GET' && path === '/api/jarvis/launcher-status')));
     if (
       !open &&
       (path === '/api' ||

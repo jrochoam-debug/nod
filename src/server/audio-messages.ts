@@ -50,6 +50,7 @@ export const messageInput = z
     threadId: z.uuid().optional(),
     chatClearedAt: z.iso.datetime().nullable().optional(),
     verificationRequestId: z.uuid().optional(),
+    channel: z.enum(['web', 'web:jarvis']).optional(),
   })
   .strict();
 
@@ -280,7 +281,7 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
           ...input,
           displayText,
           audioCaption: input.text,
-          channel: 'web',
+          channel: input.channel ?? 'web',
           stopSignal: arrival,
           prepareAttachments: async (client, threadId) => {
             signal.throwIfAborted();

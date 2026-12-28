@@ -577,6 +577,12 @@ function requestParts(
       : {}),
     ...(context.approvals?.length ? { approvals: context.approvals } : {}),
     channel: context.channel || 'web',
+    ...(context.jarvis
+      ? {
+          jarvisVoiceMode:
+            'El usuario te habla desde JARVIS. Responde SIEMPRE en español. El primer párrafo de cada respuesta debe ser un resumen hablado natural de máximo 300 caracteres (en texto plano, sin enlaces, sin bloques de código ni viñetas); después deja una línea en blanco y escribe el detalle completo si hace falta. No llames a create_audio manualmente para respuestas normales de JARVIS porque el audio se genera automáticamente a partir del primer párrafo.',
+        }
+      : {}),
     ...(context.speech ? { speech: context.speech } : {}),
     notificationRule: context.notificationRule ?? null,
     ...(context.rules ? { rules: context.rules } : {}),

@@ -300,15 +300,21 @@ export function createTrust(options: {
       ...(rules || 'currentRules' in args ? [rulesInstructions] : []),
     ].join('\n');
     let failure: { error: unknown } | undefined;
+    const reviewTimeout = AbortSignal.timeout(15_000);
+    const reviewSignal = signal ? AbortSignal.any([signal, reviewTimeout]) : reviewTimeout;
     const answer = replacementNeedsApproval
       ? { run: false }
-      : await review(instructions, input, signal, undefined, trustResponseSchema(sources)).catch(
-          (error: unknown) => {
-            failure = { error };
-            if (!signal?.aborted) logFailure('trust_check_failed', error);
-            return undefined;
-          },
-        );
+      : await review(
+          instructions,
+          input,
+          reviewSignal,
+          undefined,
+          trustResponseSchema(sources),
+        ).catch((error: unknown) => {
+          failure = { error };
+          if (!signal?.aborted) logFailure('trust_check_failed', error);
+          return undefined;
+        });
     signal?.throwIfAborted();
     unchanged();
     const evaluated = evaluateTrustBasis(

@@ -1,5 +1,13 @@
 import { resolveMentions } from '../shared/bot-mentions.ts';
 import type { BotMention, TaskCancelReason } from '../shared/contracts.ts';
+import {
+  extractFirstParagraph,
+  isJarvisChannel,
+  isWebChannel,
+  jarvisDefaultLocalVoice,
+  jarvisSummaryMaxChars,
+  truncateSpokenSummary,
+} from '../shared/jarvis.ts';
 
 import {
   mapFrame,
@@ -409,8 +417,10 @@ export interface ThreadDependencies {
   startTurn?: (turn: TurnRef) => Promise<void>;
   endTurn?: (turnId: string) => void;
   runTurn: (context: RuntimeContext) => Promise<RuntimeResult>;
-  speech: Pick<SpeechService, 'synthesize'> & Partial<Pick<SpeechService, 'configured'>>;
+  speech: Pick<SpeechService, 'synthesize'> & Partial<Pick<SpeechService, 'configured' | 'voices'>>;
   audioReplies?: () => Promise<SpeechReplyMode>;
+  speechVoice?: () => Promise<string | null>;
+  summarizeSpoken?: (text: string, signal?: AbortSignal) => Promise<string>;
   requestCredential: (
     turn: TurnRef,
     input: Parameters<RuntimeContext['requestCredential']>[0],
@@ -2300,8 +2310,11 @@ export async function takeQueuedMessages(turnId: string, sessionId: string, chan
     );
     if (!rows.some((row) => row.id === turnId && row.status === 'running')) throw turnStopped();
     const queued = rows.filter((row) => row.status === 'queued');
+    const sameChannel = (rowChannel: string) =>
+      rowChannel === channel || (isWebChannel(rowChannel) && isWebChannel(channel));
     const end = queued.findIndex(
-      (row) => !['user', 'task'].includes(row.source) || row.channel !== channel || !row.message_id,
+      (row) =>
+        !['user', 'task'].includes(row.source) || !sameChannel(row.channel) || !row.message_id,
     );
     const taken = end < 0 ? queued : queued.slice(0, end);
     if (!taken.length) return [];
@@ -2338,7 +2351,10 @@ async function hasQueuedMessages(sessionId: string, channel: string) {
   );
   const next = rows[0];
   return Boolean(
-    next && ['user', 'task'].includes(next.source) && next.channel === channel && next.message_id,
+    next &&
+    ['user', 'task'].includes(next.source) &&
+    (next.channel === channel || (isWebChannel(next.channel) && isWebChannel(channel))) &&
+    next.message_id,
   );
 }
 
@@ -3333,6 +3349,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       ...(scheduleCache ? { scheduleCache } : {}),
       ...(routed ? { model: routed.selection } : {}),
       channel: String(turn.channel).split(':')[0],
+      ...(isJarvisChannel(turn.channel) ? { jarvis: true } : {}),
       ...loaded.context,
       speech,
       ...(proactivity ? { proactivity } : {}),
@@ -3371,7 +3388,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       holdProgress,
       delta: (text, streamId, done) => {
         touchProgress();
-        if (!signal.aborted && !turn.background && turn.channel === 'web') {
+        if (!signal.aborted && !turn.background && isWebChannel(turn.channel)) {
           if (text) streamedTurns.add(turnId);
           delta({
             ownerId,
@@ -3422,7 +3439,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                   ref,
                   input,
                   async (image) => {
-                    if (turn.channel === 'web')
+                    if (isWebChannel(turn.channel))
                       await attach(
                         image,
                         'checkout.jpg',
@@ -3698,18 +3715,21 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       ? await fetchPresentationAssets(questionPresentation)
       : undefined;
     let questionAudio: GeneratedAudio | undefined;
-    const speechText = (
+    const rawSpeechSource =
       questionText && answerChoices
         ? questionWithChoices(questionText, answerChoices)
-        : (questionText ?? finalReply?.text)
-    )
-      ?.replace(/```[\s\S]*?```/g, '')
-      .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/https?:\/\/\S+/g, '')
-      .replace(/:[ \t]*$/gm, '')
-      .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, '')
-      .replace(/(\*\*|__|`)(.*?)\1/g, '$2')
-      .trim();
+        : (questionText ?? finalReply?.text);
+    const jarvisTurn = isJarvisChannel(turn.channel);
+    const speechText = jarvisTurn
+      ? extractFirstParagraph(rawSpeechSource ?? '')
+      : rawSpeechSource
+          ?.replace(/```[\s\S]*?```/g, '')
+          .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
+          .replace(/https?:\/\/\S+/g, '')
+          .replace(/:[ \t]*$/gm, '')
+          .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, '')
+          .replace(/(\*\*|__|`)(.*?)\1/g, '$2')
+          .trim();
     if (
       (result.status === 'succeeded' || questionText) &&
       ownerMessage &&
@@ -3720,8 +3740,31 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     ) {
       try {
         const mode = await dependencies.audioReplies?.();
-        if (mode === 'always' || (mode === 'voice' && voice)) {
-          const audio = await fenced(() => dependencies.speech.synthesize(speechText, signal))();
+        const shouldSpeak = jarvisTurn
+          ? mode !== 'never'
+          : mode === 'always' || (mode === 'voice' && voice);
+        if (shouldSpeak) {
+          let spokenInput = speechText;
+          if (jarvisTurn && spokenInput.length > jarvisSummaryMaxChars) {
+            spokenInput = dependencies.summarizeSpoken
+              ? await fenced(() => dependencies.summarizeSpoken!(spokenInput, signal))()
+              : truncateSpokenSummary(spokenInput, jarvisSummaryMaxChars);
+            spokenInput = truncateSpokenSummary(spokenInput, jarvisSummaryMaxChars);
+          }
+          const savedVoice = jarvisTurn ? await dependencies.speechVoice?.() : null;
+          const preferredVoice =
+            jarvisTurn &&
+            !savedVoice &&
+            dependencies.speech.voices?.some((v) => v.id === jarvisDefaultLocalVoice)
+              ? jarvisDefaultLocalVoice
+              : (savedVoice ?? undefined);
+          const audio = await fenced(() =>
+            dependencies.speech.synthesize(
+              spokenInput,
+              signal,
+              preferredVoice ? { voice: preferredVoice } : undefined,
+            ),
+          )();
           if (questionText) questionAudio = audio;
           else if (finalReply) {
             await current(async (client) => {
@@ -3732,17 +3775,24 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                 threadId,
                 client,
               );
-              await insertAssistantMessage(
-                client,
-                ref,
-                '',
-                [artifact],
-                undefined,
-                finalReply.id,
-                undefined,
-                undefined,
-                dependencies.analytics,
-              );
+              if (jarvisTurn) {
+                await client.query(
+                  "UPDATE messages SET attachments = jsonb_build_array($3::jsonb) || COALESCE(attachments, '[]'::jsonb) WHERE id=$1 AND owner_id=$2",
+                  [finalReply.id, ownerId, JSON.stringify(artifact)],
+                );
+              } else {
+                await insertAssistantMessage(
+                  client,
+                  ref,
+                  '',
+                  [artifact],
+                  undefined,
+                  finalReply.id,
+                  undefined,
+                  undefined,
+                  dependencies.analytics,
+                );
+              }
             });
             refresh();
           }

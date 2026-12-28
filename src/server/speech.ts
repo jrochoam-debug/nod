@@ -121,7 +121,7 @@ export function createSpeech(provider: SpeechProvider) {
       await cancellable(provider.refreshVoices?.(signal, force) ?? Promise.resolve(), signal);
     },
     async transcribe(
-      audio: { bytes: Uint8Array; mimeType: string; name: string },
+      audio: { bytes: Uint8Array; mimeType: string; name: string; language?: string },
       signal?: AbortSignal,
       report?: (usage: ProviderUsageEvent) => void,
     ) {

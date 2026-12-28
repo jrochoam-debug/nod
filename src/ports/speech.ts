@@ -30,6 +30,7 @@ export interface SpeechProvider {
       bytes: Uint8Array;
       mimeType: string;
       name: string;
+      language?: string;
     },
     signal?: AbortSignal,
     report?: (usage: ProviderUsageEvent) => void,

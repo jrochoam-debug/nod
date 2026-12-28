@@ -187,13 +187,33 @@
           history.replaceState(null, '', location.pathname);
         } catch {}
         try {
-          if (attempt && /^[A-Za-z0-9_-]{43}$/.test(attempt)) {
-            const channel = new BroadcastChannel('nod.apps');
-            channel.postMessage({ connection, service, attempt });
-            channel.close();
-          }
+          const channel = new BroadcastChannel('nod.apps');
+          channel.postMessage({
+            connection,
+            service,
+            ...(attempt && /^[A-Za-z0-9_-]{43}$/.test(attempt) ? { attempt } : {}),
+          });
+          channel.close();
         } catch {}
-        if (succeeded) window.close();
+        if (succeeded) {
+          try {
+            window.opener?.focus?.();
+          } catch {}
+          window.close();
+          window.setTimeout(() => {
+            try {
+              window.close();
+            } catch {}
+          }, 150);
+          returnLink.textContent = 'Close this tab';
+          returnLink.addEventListener('click', (event) => {
+            if (desktop) return;
+            event.preventDefault();
+            try {
+              window.close();
+            } catch {}
+          });
+        }
       })();
     </script>
   </body>

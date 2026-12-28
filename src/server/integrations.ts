@@ -72,7 +72,7 @@ const returnPaths = {
   onboarding: '/onboarding',
   window: '/connected.html',
   desktop: '/connected.html',
-  chat: '/',
+  chat: '/connected.html',
 } as const;
 type ReturnTarget = keyof typeof returnPaths;
 type EmailAccount = {
