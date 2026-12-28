@@ -40,7 +40,7 @@ export async function syntheticModel() {
     const call = wanted && tools.includes('codemode') && !results.length;
     const code = `const probe = async (name, args) => { try { text(name + ': ' + JSON.stringify(await tools[name](args)).slice(0, 600)); } catch (error) { text(name + ' failed: ' + String(error?.message ?? error).slice(0, 600)); } };
 await probe('bash', { command: 'cat /workspace/probe-marker; echo command-${wanted}' });
-await probe('browser', { action: 'open', url: 'https://example.com' });
+await probe('nod_browser', { action: 'open', url: 'https://example.com' });
 text('tools: ' + Object.keys(tools).join(' ').slice(0, 800));`;
     const message = call
       ? {

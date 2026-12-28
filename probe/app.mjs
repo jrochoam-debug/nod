@@ -260,8 +260,7 @@ apps['app-k4'] = [
           );
         const output = reply?.results.join(' ') ?? '<no tool result in 150 s>';
         const command = output.includes(`command-${wanted}`) && output.includes('synthetic');
-        const page =
-          /example\.com/i.test(output.split('browser')[1] ?? '') && !/browser failed/.test(output);
+        const page = /Example Domain|example\.com/i.test(output.split('nod_browser: ')[1] ?? '');
         const note = `message ${wanted} after ${Math.round((Date.now() - started) / 1000)} s: command ${command ? 'ok' : 'failed'}, page ${page ? 'ok' : 'failed'}`;
         log(`  ${note} | ${output.replace(/\s+/g, ' ').slice(0, 900)}`);
         notes.push(note);
