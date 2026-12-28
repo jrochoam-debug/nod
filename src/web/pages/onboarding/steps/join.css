@@ -1,5 +1,4 @@
 .ob-join {
-  justify-content: flex-start;
   gap: 20px;
   max-width: 600px;
   padding-top: clamp(16px, 3vh, 36px);
@@ -46,14 +45,6 @@
   outline: 2px solid var(--error);
   outline-offset: 2px;
 }
-.ob-join-consent a {
-  color: var(--link);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.ob-join-consent a:hover {
-  color: var(--link-hover);
-}
 .ob .ob-join-consent-note {
   width: calc(100% - 44px);
   margin: -12px 0 0 44px;
@@ -63,7 +54,6 @@
   line-height: 1.45;
 }
 .ob-join-feedback {
-  margin-top: 2px;
   font-size: var(--font-size-caption);
 }
 .ob-join-error {
@@ -71,14 +61,6 @@
 }
 .ob-join-retry {
   margin-left: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .ob-join-community {
   width: min(492px, calc(100% - 44px));

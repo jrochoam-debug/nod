@@ -19,7 +19,6 @@ export function ActionMenuPopup({
   return (
     <Menu.Portal>
       <Menu.Positioner
-        className="action-menu-positioner"
         align={align}
         side={side}
         sideOffset={sideOffset}
@@ -59,7 +58,7 @@ export function ActionMenuRadioItem({
     <Menu.RadioItem closeOnClick {...props} className={cn('menu-item action-menu-item', className)}>
       {children}
       <Menu.RadioItemIndicator className="action-menu-check">
-        <CheckIcon />
+        <CheckIcon size="nav" />
       </Menu.RadioItemIndicator>
     </Menu.RadioItem>
   );

@@ -38,8 +38,6 @@
   margin-top: 8px;
 }
 .notice a {
-  text-decoration: underline;
-  text-underline-offset: 3px;
   display: inline-flex;
   align-items: center;
   gap: 4px;

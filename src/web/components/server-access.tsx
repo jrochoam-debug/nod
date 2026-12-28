@@ -58,7 +58,7 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
         <p className="server-access-note">
           Keep this token private. It gives full access to your assistant.{' '}
           <a
-            className="ob-link"
+            className="text-link"
             href="https://nod.n8n.io/docs/deploy/self-host/"
             target="_blank"
             rel="noreferrer"

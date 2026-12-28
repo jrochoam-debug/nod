@@ -24,7 +24,7 @@ import { desktopFeedbackContext } from '../lib/desktop';
 import { feedbackActivitySnapshot } from '../lib/feedback-activity';
 import { feedbackClientState } from '../lib/feedback-client';
 import { feedbackErrorsAvailable, feedbackErrorsSnapshot } from '../lib/feedback-errors';
-import { clipboardFiles } from '../lib/composer-editor';
+import { clipboardFiles } from './composer/editor';
 import type { FeedbackAttachment } from '../lib/feedback-attachment';
 import {
   hasFeedbackDraft,
@@ -765,6 +765,7 @@ function FeedbackDraftDialog({
         }}
       >
         <DialogContent
+          bare
           className="feedback-dialog"
           data-busy={(!!busy && busy !== 'checking') || discarding}
           initialFocus={() => {
@@ -913,7 +914,7 @@ function FeedbackDraftDialog({
                 <span>{draftError}</span>
                 <button
                   type="button"
-                  className="feedback-text-action"
+                  className="text-link"
                   disabled={!!busy || discarding || savingDraft}
                   onClick={() => {
                     if (receipt?.status === 'submitted') complete();
@@ -966,7 +967,7 @@ function FeedbackDraftDialog({
                 {contextError && (
                   <button
                     type="button"
-                    className="feedback-text-action"
+                    className="text-link"
                     disabled={!!busy}
                     onClick={() => setContextAttempt((value) => value + 1)}
                   >
@@ -998,7 +999,7 @@ function FeedbackDraftDialog({
                 {receipt.status === 'unknown' ? (
                   <button
                     type="button"
-                    className="feedback-text-action"
+                    className="text-link"
                     disabled={!!busy}
                     onClick={() => void checkStatus()}
                   >
@@ -1009,7 +1010,7 @@ function FeedbackDraftDialog({
                     {receipt.canRetryAttachments && (
                       <button
                         type="button"
-                        className="feedback-text-action"
+                        className="text-link"
                         disabled={!!busy}
                         onClick={() => void retryAttachments()}
                       >
@@ -1018,7 +1019,7 @@ function FeedbackDraftDialog({
                     )}
                     <button
                       type="button"
-                      className="feedback-text-action"
+                      className="text-link"
                       disabled={!!busy}
                       onClick={complete}
                     >

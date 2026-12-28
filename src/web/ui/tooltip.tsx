@@ -61,12 +61,7 @@ export function TooltipTrigger({ content, children }: { content: string; childre
 function TooltipPopup({ id, content, detail, shortcut, side }: TooltipContent & { id: string }) {
   return (
     <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Positioner
-        className="tooltip-positioner"
-        side={side}
-        sideOffset={8}
-        collisionPadding={8}
-      >
+      <TooltipPrimitive.Positioner side={side} sideOffset={8} collisionPadding={8}>
         <TooltipPrimitive.Popup
           id={id}
           role="tooltip"

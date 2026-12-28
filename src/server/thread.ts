@@ -689,7 +689,7 @@ export async function insertBugReportDraft(
   });
 }
 
-export async function validatePresentationImages(
+async function validatePresentationImages(
   client: PoolClient,
   ownerId: string,
   threadId: string,
@@ -2274,7 +2274,7 @@ export async function sweepExpiredTurns({
   return swept;
 }
 
-export async function reconcileQueuedTurns() {
+async function reconcileQueuedTurns() {
   if (stopping) return;
   const { rows } = await pool.query<{ thread_id: string }>(
     `SELECT DISTINCT u.thread_id FROM turns u JOIN threads th ON th.id=u.thread_id
@@ -3858,7 +3858,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       if (result.status === 'failed') return;
       if (result.status === 'succeeded') {
         await cardInteractions.fulfillSession(client, turn.session_id);
-        if (!(await finishTurn(client, turnId, 'succeeded'))) return;
+        if (!(await finishTurn(client, turnId, 'succeeded', { error: result.error }))) return;
         if (reads) afterCommit(client, reads.commit);
         const notice = await scheduleRunNotice(client, turnId, { outcome: 'ran' });
         if (notice?.type === 'schedule-run')

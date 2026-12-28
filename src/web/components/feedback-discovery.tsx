@@ -51,7 +51,7 @@ export function FeedbackLauncher({
           onDismissDiscovery?.();
         }}
       >
-        <Popover.Portal>
+        <Popover.Portal container={document.getElementById('root') ?? undefined}>
           <Popover.Positioner
             className="feedback-discovery-positioner"
             anchor={launcher}

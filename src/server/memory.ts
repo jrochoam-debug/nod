@@ -607,7 +607,6 @@ export function createMemoryService(options: {
     forget,
     edit,
     add,
-    adopt,
     importNotes,
     restate,
     style,

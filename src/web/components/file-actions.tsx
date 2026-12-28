@@ -316,7 +316,6 @@ export function FileActions({
       </span>
       <Popover.Portal>
         <Popover.Positioner
-          className="file-action-notice-positioner"
           anchor={actions}
           side="bottom"
           align="end"

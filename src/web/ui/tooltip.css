@@ -17,9 +17,6 @@
   overflow-wrap: anywhere;
   -webkit-app-region: no-drag;
 }
-.tooltip-positioner {
-  z-index: 400;
-}
 .tooltip {
   max-height: calc(100dvh - 16px);
   overflow-y: auto;

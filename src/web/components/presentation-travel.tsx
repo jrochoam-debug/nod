@@ -334,7 +334,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                       ))}
                     {flight.url && (
                       <a
-                        className="flight-source-link"
+                        className="text-link flight-source-link"
                         href={flight.url}
                         target="_blank"
                         rel="noopener noreferrer"

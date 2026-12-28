@@ -155,7 +155,7 @@ export function BugReportCard({
             {sent.message && <p>{sent.message}</p>}
             <button
               type="button"
-              className="feedback-text-action"
+              className="text-link bug-report-card-link"
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
@@ -185,7 +185,7 @@ export function BugReportCard({
             )}
             {sent.issueUrl && (
               <a
-                className="bug-report-card-link"
+                className="text-link bug-report-card-link"
                 href={sent.issueUrl}
                 target="_blank"
                 rel="noreferrer"
@@ -196,7 +196,7 @@ export function BugReportCard({
             {sent.canRetryAttachments && (
               <button
                 type="button"
-                className="feedback-text-action"
+                className="text-link bug-report-card-link"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -227,7 +227,7 @@ export function BugReportCard({
             </span>
             {sent.issueUrl && (
               <a
-                className="bug-report-card-link"
+                className="text-link bug-report-card-link"
                 href={sent.issueUrl}
                 target="_blank"
                 rel="noreferrer"

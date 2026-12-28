@@ -52,11 +52,7 @@
   background: linear-gradient(var(--fill-hover) 0 0) var(--surface-raised);
 }
 
-.file-action-notice-positioner {
-  z-index: 90;
-}
 .file-action-notice {
-  z-index: 90;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -89,6 +85,10 @@
   align-items: flex-start;
   gap: 4px;
   margin-bottom: 8px;
+}
+
+.attachment-cards:last-child {
+  margin-bottom: 0;
 }
 
 .attachment-card {
@@ -206,10 +206,7 @@
 
 .attachment-card-preview .attachment-pdf-page {
   display: block;
-  padding: 0;
   overflow: hidden;
-  border-radius: 0;
-  background: transparent;
 }
 
 .attachment-card-preview .attachment-pdf-loading {
@@ -344,7 +341,6 @@
   gap: 4px;
   width: fit-content;
   margin-top: 4px;
-  color: var(--accent);
   font-size: var(--font-size-caption);
 }
 

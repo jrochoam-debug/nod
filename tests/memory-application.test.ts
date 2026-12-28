@@ -224,7 +224,6 @@ test(
           },
         },
         speech: {
-          id: 'fixture',
           configured: false,
           synthesize: async () => ({
             bytes: Buffer.alloc(0),
@@ -232,7 +231,7 @@ test(
             fileName: 'unused.mp3',
           }),
         },
-        keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 7) },
+        keyStore: { configured: true, getKey: async () => Buffer.alloc(32, 7) },
         model,
       },
       { channels: false },

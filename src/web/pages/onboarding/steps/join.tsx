@@ -156,7 +156,7 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
                 {error.field === 'server' && (
                   <button
                     type="button"
-                    className="ob-join-retry"
+                    className="text-link ob-join-retry"
                     onClick={() => void advance(true)}
                   >
                     Try again
