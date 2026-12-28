@@ -1971,7 +1971,12 @@ test('a computer that never finishes booting is replaced only after confirmation
     },
   });
   const statePath = join(f.profileRoot, 'desktop-runtime', 'state.json');
-  const saved = { version: 1, limaHome: '/synthetic', port: 54329, password: '3'.repeat(64) };
+  const limaHome = join(
+    homedir(),
+    '.nod-desktop',
+    createHash('sha256').update(resolve(f.profileRoot)).digest('hex').slice(0, 12),
+  );
+  const saved = { version: 1, limaHome, port: 54329, password: '3'.repeat(64) };
   const failed = (count, offered) =>
     waitFor(
       () => {
