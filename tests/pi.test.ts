@@ -2953,25 +2953,37 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
   const { prefix, root, workspace } = await hostSandbox(t);
   const outputs = join(root, 'workspace/.nod/outputs');
   await mkdir(outputs, { recursive: true });
-  const mountable = await new Promise<boolean>((resolve) =>
-    spawn('unshare', ['-rm', 'sh', '-c', 'mount -t tmpfs -o size=64k tmpfs "$1"', 'sh', outputs], {
-      stdio: 'ignore',
-    })
-      .on('error', () => resolve(false))
-      .on('close', (code) => resolve(code === 0)),
-  );
-  if (!mountable) return t.skip('a user namespace with a tmpfs mount is not available');
   const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
-  const disk = (size: string, full: boolean): WorkspaceSession => ({
-    ...workspace,
-    exec: (command, options) =>
-      workspace.exec(
-        `exec unshare -rm bash --norc -c ${quote(
-          `mount -t tmpfs -o size=${size} tmpfs "$1" || exit 99; ${full ? 'cat /dev/zero > "$1/filler" 2>/dev/null; ' : ''}exec bash --norc -c "$2"`,
-        )} bash ${quote(`${prefix}/workspace/.nod/outputs`)} ${quote(command)}`,
-        options,
-      ),
-  });
+  const disk = async (size: string, full = false) => {
+    const holder = spawn(
+      'unshare',
+      [
+        '-rm',
+        'sh',
+        '-c',
+        `mount -t tmpfs -o size=${size} tmpfs "$1" || exit 99; ${full ? 'cat /dev/zero > "$1/filler" 2>/dev/null; ' : ''}echo ready; exec sleep 600`,
+        'sh',
+        outputs,
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    t.after(() => holder.kill('SIGKILL'));
+    const ready = await new Promise<boolean>((resolve) => {
+      holder.on('error', () => resolve(false)).on('close', () => resolve(false));
+      holder.stdout.once('data', () => resolve(true));
+    });
+    if (!ready) return undefined;
+    return {
+      ...workspace,
+      exec: (command, options) =>
+        workspace.exec(
+          `exec nsenter -t ${holder.pid} -U -m --preserve-credentials bash --norc -c ${quote(command)}`,
+          options,
+        ),
+    } satisfies WorkspaceSession;
+  };
+  const room = await disk('8m');
+  if (!room) return t.skip('a user namespace with a tmpfs mount is not available');
   const bash = async (session: WorkspaceSession, params: Record<string, unknown>) => {
     const result = await createSandbox(session)
       .find((tool) => tool.name === 'bash')!
@@ -2982,13 +2994,29 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
     };
   };
 
-  for (const command of ['echo ok', 'echo failed >&2; exit 3', 'seq 1 400000 | tail -n 2'])
-    assert.deepEqual(
-      await bash(disk('8m', false), { command }),
-      await bash(workspace, { command }),
-    );
+  assert.deepEqual(await bash(room, { command: 'echo ok' }), { error: false, text: 'ok\n' });
+  assert.deepEqual(await bash(room, { command: 'echo failed >&2; exit 3' }), {
+    error: true,
+    text: 'failed\n\n\nCommand exited with code 3',
+  });
+  const large = await bash(room, { command: 'seq 1 400000; exit 6' });
+  assert.equal(large.error, true);
+  const log = large.text.match(/\[Complete output \(2688895 bytes\): (\S+\.log)\]/)![1];
+  assert.equal(
+    large.text
+      .slice(large.text.indexOf('\n399999\n'))
+      .replaceAll(log, 'LOG')
+      .replace(/Full output: \S+\.log\]/, 'Full output: SAVED]'),
+    '\n399999\n400000\n\n\n[Complete output (2688895 bytes): LOG]\n\n[Showing lines 162139-164138 of 164138. Full output: SAVED]\n\nCommand exited with code 6',
+  );
+  const saved = large.text.match(/Full output: (\S+\.log)\]/)![1];
+  const sizes: Buffer[] = [];
+  await room.exec(`wc -c < ${quote(log)}; wc -c < ${quote(saved)}`, {
+    onData: (chunk) => sizes.push(chunk),
+  });
+  assert.equal(Buffer.concat(sizes).toString(), '2688895\n1048767\n');
 
-  const full = disk('64k', true);
+  const full = (await disk('64k', true))!;
   const ran = /The workspace disk is full \(No space left on device\)\. The command ran/;
   const echoed = await bash(full, { command: 'echo ok' });
   assert.equal(echoed.error, false, echoed.text);
@@ -2999,6 +3027,63 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
   assert.match(failed.text, /^ok\n/);
   assert.match(failed.text, ran);
   assert.match(failed.text, /Command exited with code 3$/);
+  await assert.rejects(bash(full, { command: 'sleep 5', timeout: 1 }), /timed out after 1 seconds/);
+  const flooded = await bash(full, { command: 'seq 1 300000; echo LAST; exit 5' });
+  assert.match(flooded.text, /\n300000\nLAST\n\n\[The workspace disk is full/);
+  assert.match(
+    flooded.text,
+    /Full output: \(not saved in the workspace: No space left on device\)\]/,
+  );
+  assert.match(flooded.text, /Command exited with code 5$/);
+  for (const command of [
+    'setsid sleep 30 >/dev/null 2>&1 & echo started',
+    'setsid sleep 30 & echo started',
+  ]) {
+    const started = Date.now();
+    const detached = await bash(full, { command });
+    assert.ok(Date.now() - started < 10_000, `${command} took ${Date.now() - started} ms`);
+    assert.match(detached.text, /^started\n/);
+    assert.match(detached.text, ran);
+  }
+  const sessions = await mkdtemp(join(tmpdir(), 'nod-full-disk-'));
+  t.after(() => rm(sessions, { recursive: true, force: true }));
+  let captured: Parameters<typeof createAgentSession>[0];
+  const agent = createPiAgent({
+    provider: 'compatible',
+    resolve: async () => smallContextAccess('compatible', 'fixture-small', 8192),
+    sessionRoot: sessions,
+    createSession: async (options) => {
+      captured = options;
+      return createAgentSession(options);
+    },
+  });
+  t.after(() => agent.dispose());
+  const session = await agent.open({
+    ...fakeExecution(randomUUID()),
+    systemPrompt: 'Synthetic fixture',
+    workspace: full,
+    runTool: async (_name, _params, run) => run(),
+    tools: [],
+    shouldStop: () => false,
+    onEvent: () => {},
+  });
+  t.after(() => session.dispose());
+  const bounded = (await captured!
+    .customTools!.find((tool) => tool.name === 'bash')!
+    .execute(
+      'bash',
+      { command: 'seq 1 1500; exit 7' },
+      undefined,
+      undefined,
+      undefined as never,
+    )) as Awaited<ReturnType<ToolDefinition['execute']>> & { exitCode?: number };
+  const kept = JSON.parse(bounded.content.find((part) => part.type === 'text')!.text);
+  assert.equal(bounded.exitCode, 7);
+  assert.equal(kept.workspaceFile, undefined);
+  assert.ok(kept.preview.startsWith('1\n2\n'));
+  assert.match(kept.tail, /\n1500\n\n\[The workspace disk is full/);
+  assert.match(kept.tail, /Command exited with code 7$/);
+  assert.match(kept.message, /No space left on device/);
   assert.match(
     (await bash(full, { command: 'du -sk .nod/outputs' })).text,
     /^\d+\t\.nod\/outputs\n/,
@@ -3007,13 +3092,8 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
     (await bash(full, { command: 'rm -- .nod/outputs/filler && echo freed' })).text,
     /^freed\n/,
   );
-  await assert.rejects(bash(full, { command: 'sleep 5', timeout: 1 }), /timed out after 1 seconds/);
-  const flooded = await bash(full, { command: "head -c 3000000 /dev/zero | tr '\\0' a; exit 5" });
-  assert.match(flooded.text, /\[\.\.\. 1951424 bytes omitted \.\.\.\]/);
-  assert.match(flooded.text, ran);
-  assert.match(flooded.text, /Command exited with code 5$/);
 
-  const filling = await bash(disk('64k', false), { command: 'seq 1 100000; exit 4' });
+  const filling = await bash((await disk('64k'))!, { command: 'seq 1 100000; exit 4' });
   assert.equal(filling.error, true);
   assert.match(
     filling.text,
@@ -3023,7 +3103,7 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
   assert.match(filling.text, ran);
   assert.match(filling.text, /may be incomplete/);
   assert.match(filling.text, /Command exited with code 4$/);
-  const readOnly = await bash(disk('64k,ro', false), { command: 'echo ok' });
+  const readOnly = await bash((await disk('64k,ro'))!, { command: 'echo ok' });
   assert.match(
     readOnly.text,
     /^ok\n\n\[Nod could not write to the workspace \(Read-only file system\)\. The command ran/,
@@ -7782,7 +7862,8 @@ test('a failed context file write stops before a model request', async (t) => {
   assert.ok(
     events.some(
       (event) =>
-        event.type === 'error' && event.message.includes('context output folder (exit 73)'),
+        event.type === 'error' &&
+        /Could not create \S+\/\.nod\/\w+ \(exit 73\)/.test(event.message),
     ),
   );
   assert.ok(!events.some((event) => event.type === 'final'));
