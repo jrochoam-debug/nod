@@ -105,16 +105,18 @@ async function launch(fault, label, options = {}) {
   await writeFile(join(folder, 'config.json'), JSON.stringify(config));
   const before = lines(file).length;
   const started = Date.now();
+  const clock = performance.now();
+  const elapsed = () => performance.now() - clock;
   log(`  Opening Nod: ${label}.`);
   await open();
   const helper = during?.();
   const times = {};
   let current = state([], []);
   let done = false;
-  while (Date.now() - started < limit) {
+  while (elapsed() < limit) {
     current = state(lines(file).slice(before), events());
     for (const name of ['prepared', 'listening', 'window'])
-      if (current[name]) times[name] ??= Math.round((Date.now() - started) / 1000);
+      if (current[name]) times[name] ??= Math.round(elapsed() / 1000);
     if ((done = await until(current))) break;
     await delay(1000);
   }
@@ -123,7 +125,7 @@ async function launch(fault, label, options = {}) {
     fault,
     attempt: label,
     result: done ? 'ready' : 'time-limit',
-    seconds: Math.round((Date.now() - started) / 1000),
+    seconds: Math.round(elapsed() / 1000),
     times,
     alive: await running(),
     failures: current.failures.map((line) => line.slice(0, 260)).slice(0, 6),
@@ -499,8 +501,7 @@ const skip = (group, id, tag, slow) => {
           until: slow ? complete : ({ prepared, listening }) => prepared && listening,
           open: load?.open,
           during: load?.during,
-        });
-        await load?.stop();
+        }).finally(() => load?.stop());
         const alive = await running();
         await quit();
         const { ok, lost, value } = await kept(id);
@@ -536,7 +537,16 @@ async function slowDown() {
   let moved = false;
   const clock = (minutes) => ps(`Set-Date -Date (Get-Date).AddMinutes(${minutes}) | Out-Null`);
   return {
-    open: () => sh('cmd.exe', ['/d', '/c', `start "" /affinity 1 "${join(installed, 'nod.exe')}"`]),
+    open: () =>
+      new Promise((accept, reject) =>
+        spawn(
+          'cmd.exe',
+          ['/d', '/s', '/c', `"start "" /affinity 1 "${join(installed, 'nod.exe')}""`],
+          { stdio: 'ignore', windowsVerbatimArguments: true },
+        )
+          .once('error', reject)
+          .once('exit', accept),
+      ),
     during: async () => {
       await delay(25_000);
       await clock(15);
