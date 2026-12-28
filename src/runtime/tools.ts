@@ -1760,6 +1760,12 @@ export function nodTools(
               false,
               p.intent === 'update',
             );
+      if (delivery.quiet)
+        return {
+          ...delivery,
+          message:
+            'Not sent: NO_REPLY is never shown to the owner. In a scheduled run with nothing to send, finish with no additional text. Otherwise send the owner a real answer in words.',
+        };
       if (delivery.withheld)
         return {
           ...delivery,

@@ -5959,6 +5959,7 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
       args: {
         status: 'unavailable',
         sourceUrl: 'https://example.test/feed',
+        value: null,
         summary: 'Synthetic feed did not load.',
       },
     }),
@@ -6049,7 +6050,7 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     assert.equal(silent.requests.length, 2);
     assert.deepEqual(silent.replies, []);
     assert.equal(silent.result.status, 'failed');
-    assert.match(silent.result.error ?? '', /no answer.*even after Nod asked again/i);
+    assert.match(silent.result.error ?? '', /no answer.*even after Nod asked it again/i);
     assert.doesNotMatch(silent.deltas, /NO_REPLY/i);
   }
 
