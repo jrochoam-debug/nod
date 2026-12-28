@@ -109,7 +109,7 @@ async function launch(fault, label, options = {}) {
   await open();
   const helper = during?.();
   const times = {};
-  let current;
+  let current = state([], []);
   let done = false;
   while (Date.now() - started < limit) {
     current = state(lines(file).slice(before), events());
@@ -567,8 +567,9 @@ const interrupted = (group, id, title, { before, during, open }) => {
       id,
       title,
       run: async () => {
-        const { ownerId } = await finished(id);
-        void ownerId;
+        await finished(id);
+        const oldFiles = join(installed, 'resources\\probe-old-files');
+        await writeFile(oldFiles, '');
         const directory = join(process.env.LOCALAPPDATA, 'nod\\updates\\999.0.1');
         await mkdir(directory, { recursive: true });
         await cp(setupFile, join(directory, 'nod-Setup-x64.exe'));
@@ -597,7 +598,7 @@ const interrupted = (group, id, title, { before, during, open }) => {
         await during?.();
         await waitUntil(async () => !(await installerRunning()), { limit: 300_000, every: 500 });
         log(
-          `  The installer ended after ${Math.round((Date.now() - started) / 1000)} s. resources: ${existsSync(join(installed, 'resources'))}, complete: ${existsSync(pages)}, previous-resources: ${existsSync(previous)}.`,
+          `  The installer ended after ${Math.round((Date.now() - started) / 1000)} s. resources: ${existsSync(join(installed, 'resources'))}, complete: ${existsSync(pages)}, previous-resources: ${existsSync(previous)}, files: ${existsSync(oldFiles) ? 'old' : existsSync(pages) ? 'new' : 'broken'}.`,
         );
         await release?.();
         const byItself = await waitUntil(running, { limit: 60_000, every: 1000 });
@@ -611,7 +612,10 @@ const interrupted = (group, id, title, { before, during, open }) => {
           log('  The owner opens Nod.');
         }
         const ready = await waitUntil(up, { limit: 300_000, every: 1000 });
+        await delay(5000);
         const alive = await running();
+        const shown = view(events().filter(({ at }) => at > started));
+        if (shown.length) log(`  Windows: ${JSON.stringify(shown).slice(0, 1200)}`);
         const updates = fresh()
           .filter((line) => /update|install/i.test(line))
           .map((line) => line.slice(0, 240));
@@ -735,10 +739,32 @@ async function asUser(command, wait) {
       '',
     ].join('\r\n'),
   );
-  await ps(
-    "$c = New-Object System.Management.Automation.PSCredential(($env:COMPUTERNAME + '\\' + $env:ACCOUNT), (ConvertTo-SecureString $env:PROBE_PASSWORD -AsPlainText -Force)); Start-Process -Credential $c -LoadUserProfile -WorkingDirectory $env:DESK -FilePath \"$env:SYSTEMROOT\\System32\\cmd.exe\" -ArgumentList '/d','/c',$env:SCRIPT",
-    { ACCOUNT: account, PROBE_PASSWORD: secret, DESK: desk, SCRIPT: path },
+  const starter = spawn(
+    join(process.env.SYSTEMROOT, 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'),
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "$ErrorActionPreference='Stop'; $c = New-Object System.Management.Automation.PSCredential(($env:COMPUTERNAME + '\\' + $env:ACCOUNT), (ConvertTo-SecureString $env:PROBE_PASSWORD -AsPlainText -Force)); Start-Process -Credential $c -LoadUserProfile -WorkingDirectory $env:DESK -FilePath \"$env:SYSTEMROOT\\System32\\cmd.exe\" -ArgumentList '/d','/c',$env:SCRIPT",
+    ],
+    {
+      stdio: 'ignore',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        ACCOUNT: account,
+        PROBE_PASSWORD: secret,
+        DESK: desk,
+        SCRIPT: path,
+      },
+    },
   );
+  await new Promise((accept, reject) => {
+    starter.once('error', reject);
+    starter.once('exit', (code) =>
+      code === 0 ? accept() : reject(new Error(`The other account could not start (${code}).`)),
+    );
+  });
   if (!(await waitUntil(() => existsSync(done), { limit: wait ?? 60_000 })))
     throw new Error(`The other account did not finish: ${command.slice(0, 120)}`);
   await delay(200);

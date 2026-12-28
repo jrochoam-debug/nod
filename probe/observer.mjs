@@ -1,5 +1,5 @@
 import { app, BrowserWindow, utilityProcess } from 'electron';
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const folder = 'C:/probe/app';
@@ -19,21 +19,26 @@ utilityProcess.fork = (file, args, options) => {
   const engine = options?.serviceName === 'Nod engine';
   if (engine) engines++;
   if (engine && config.reservePort && engines === 1) {
-    const port = options.env.PORT;
-    try {
-      execFileSync('netsh.exe', [
-        'int',
-        'ipv4',
-        'add',
-        'excludedportrange',
-        'protocol=tcp',
-        `startport=${port}`,
-        'numberofports=1',
-      ]);
-      emit('port-reserved');
-    } catch (error) {
-      emit('port-not-reserved', { message: String(error.stdout || error.message).slice(0, 300) });
-    }
+    const port = Number(options.env.PORT);
+    const file = `${folder}/reserved-port.txt`;
+    rmSync(file, { force: true });
+    spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$s=New-Object Net.Sockets.Socket('InterNetwork','Stream','Tcp'); $out=New-Object byte[] 16; $null=$s.IOControl(-1744830364,[byte[]](${port >> 8},${port & 255},1,0),$out); try { $l=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,${port}); $l.Start(); $l.Stop(); $r='not blocked' } catch { $r=$_.Exception.InnerException.SocketErrorCode }; [IO.File]::WriteAllText('${file}',\"$r $([BitConverter]::ToString($out))\"); Start-Sleep -Seconds 1800`,
+      ],
+      { detached: true, stdio: 'ignore', windowsHide: true },
+    ).unref();
+    const end = Date.now() + 40_000;
+    while (!existsSync(file) && Date.now() < end)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    emit('port-reserved', {
+      port,
+      bind: existsSync(file) ? readFileSync(file, 'utf8') : 'no answer',
+    });
   }
   const child = fork(file, args, options);
   if (engine) {
