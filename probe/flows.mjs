@@ -55,17 +55,6 @@ const discard = async (dataRoot) => {
   await stopEverything();
   await quiet(wsl(['--unregister', distributionOf(dataRoot)]));
   await rm(dataRoot, { recursive: true, force: true, maxRetries: 5 });
-  await delay(3000);
-  const free = async () => `${Math.round((await freeBytes(`${dataRoot.slice(0, 2)}\\`)) / GB)} GB`;
-  const before = await free();
-  await restartService();
-  await delay(3000);
-  log(
-    `  Removed ${existsSync(dataRoot) ? 'incompletely' : 'the old profile'}: ${before} free, ${await free()} after a restart of the WSL service.`,
-  );
-  log(
-    `  Large files: ${(await ps("Get-ChildItem C:\\, D:\\ -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 700MB } | ForEach-Object { '{0} {1:N1} GB' -f $_.FullName, ($_.Length / 1GB) }; exit 0")).replace(/\s*\n\s*/g, ', ')}`,
-  );
 };
 const usable = (value, keep = both) =>
   value?.result === 'ready' && keep.every((name) => value.markers?.[name] === 'present');
@@ -684,6 +673,39 @@ flows.legacy = [
 ];
 
 flows.wsl = [
+  {
+    id: 'H-space',
+    title: 'Disk space after a finished computer is unregistered and its folder is removed',
+    run: async () => {
+      const dataRoot = profile('space');
+      const free = async (label) =>
+        log(`  ${label}: ${Math.round((await freeBytes('D:\\')) / 1024 ** 2)} MB free on D:.`);
+      await free('Before the setup');
+      await attempt('H-space', 'setup', { dataRoot, mark: true });
+      await free('After the setup');
+      const path = join(await disk(dataRoot), 'ext4.vhdx');
+      await stopEverything();
+      await free(
+        `After wsl --shutdown, ${path} has ${Math.round((await stat(path)).size / 1024 ** 2)} MB`,
+      );
+      await wsl(['--unregister', distributionOf(dataRoot)]);
+      await free(
+        `After wsl --unregister, the disk ${existsSync(path) ? 'is still there' : 'is gone'}`,
+      );
+      await rm(dataRoot, { recursive: true, force: true });
+      await free('After the folder was removed');
+      await delay(60_000);
+      await free('A minute later');
+      await restartService();
+      await free('After a restart of the WSL service');
+      log(
+        await ps(
+          "Get-ChildItem D:\\ -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 300MB } | ForEach-Object { '  {0} {1:N1} GB' -f $_.FullName, ($_.Length / 1GB) }; (Get-Volume -DriveLetter D | Format-List FileSystem, Size, SizeRemaining, HealthStatus | Out-String).Trim(); (vssadmin list shadowstorage 2>&1 | Out-String).Trim(); exit 0",
+        ),
+      );
+      return ['repaired', '', []];
+    },
+  },
   {
     id: 'H-install-wsl',
     title: 'WSL is removed, then installed with the command behind Install WSL',
