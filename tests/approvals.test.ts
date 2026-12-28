@@ -2085,6 +2085,54 @@ test(
       });
 
       await t.test(
+        'an outcome with cut emoji or a NUL is saved readable and runs once',
+        async (t) => {
+          t.after(() => {
+            executionResult = undefined;
+          });
+          const outcomes: Array<[() => unknown, string]> = [
+            [
+              () => ({
+                page: { items: ['Synthetic 😀 title \ud83d', 'kept 👍'] },
+                ['label\udc00']: 'tail\udc00 and\0end',
+              }),
+              'completed',
+            ],
+            [
+              () => {
+                throw new Error('HTTP 502: synthetic \ude00 page \ud83d');
+              },
+              'uncertain',
+            ],
+          ];
+          for (const [result, status] of outcomes) {
+            const turn = await begin('Read the synthetic page.');
+            const id = await propose(turn, 'GMAIL_SEND_EMAIL', email(`${status}@example.test`));
+            await finish(turn.turnId);
+            const confirmed = await confirm(id, true);
+            assert.ok(confirmed && 'turnId' in confirmed);
+            executionResult = result;
+            const before = calls.length;
+            const resumed = await execute(id);
+            assert.equal(calls.length, before + 1);
+            const saved = await stored(id);
+            assert.equal(saved.status, status);
+            if (status === 'completed')
+              assert.deepEqual(saved.result, {
+                page: { items: ['Synthetic 😀 title \uFFFD', 'kept 👍'] },
+                ['label\uFFFD']: 'tail\uFFFD and\uFFFDend',
+              });
+            else assert.equal(saved.result.error, 'HTTP 502: synthetic \uFFFD page \uFFFD');
+            assert.match(resumed?.prompt ?? '', /synthetic \uFFFD|title \uFFFD/);
+            assert.doesNotMatch(resumed!.prompt, /\\ud[89a-f]/i);
+            assert.equal(await execute(id), undefined);
+            assert.equal(calls.length, before + 1);
+            await finish(confirmed.turnId, 'succeeded');
+          }
+        },
+      );
+
+      await t.test(
         'a failed confirmation preflight keeps its reason without dispatch',
         async (t) => {
           t.after(() => {
