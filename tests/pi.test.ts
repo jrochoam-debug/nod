@@ -3008,6 +3008,10 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
     /^freed\n/,
   );
   await assert.rejects(bash(full, { command: 'sleep 5', timeout: 1 }), /timed out after 1 seconds/);
+  const flooded = await bash(full, { command: "head -c 3000000 /dev/zero | tr '\\0' a; exit 5" });
+  assert.match(flooded.text, /\[\.\.\. 1951424 bytes omitted \.\.\.\]/);
+  assert.match(flooded.text, ran);
+  assert.match(flooded.text, /Command exited with code 5$/);
 
   const filling = await bash(disk('64k', false), { command: 'seq 1 100000; exit 4' });
   assert.equal(filling.error, true);
