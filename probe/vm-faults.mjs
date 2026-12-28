@@ -759,7 +759,7 @@ export const special = [
       seen.push({ attempt: 'not permitted', ...pick(await app.outcome(from, 120_000)) });
       await root('chmod 666 /dev/kvm');
       from = app.events.length;
-      let result = await app.selfRecovery(from, { quiet: 90_000 });
+      let result = await app.selfRecovery(from, { quiet: 150_000 });
       let recovery = result?.type === 'ready' ? 'by itself' : undefined;
       if (!recovery) {
         from = app.events.length;

@@ -126,18 +126,35 @@ export class App {
     return this.until((event) => ['ready', 'error', 'exit'].includes(event.type), from, limit);
   }
 
-  async selfRecovery(from, { quiet = 45_000, limit = 600_000 } = {}) {
+  tries(from) {
+    const tries = this.events
+      .slice(from)
+      .filter((event) => ['attempt', 'database-attempt'].includes(event.type)).length;
+    return tries ? { tries } : {};
+  }
+
+  async selfRecovery(from, { quiet = 75_000, limit = 600_000 } = {}) {
     const until = Date.now() + limit;
+    const failed = ['error', 'attempt-failed', 'database-failed'];
+    const over = ['ready', 'exit'];
+    const known = [...failed, ...over, 'attempt', 'database-attempt', 'status'];
     let seen = from;
     while (Date.now() < until) {
-      const event = await this.until(() => true, seen, Math.min(quiet, until - Date.now()));
+      const event = await this.until(
+        (item) => known.includes(item.type),
+        seen,
+        Math.min(quiet, until - Date.now()),
+      );
       if (event.type === 'limit') return undefined;
-      if (event.type === 'ready') return event;
-      if (event.type === 'exit') return event;
+      if (over.includes(event.type)) return event;
       seen = this.events.indexOf(event) + 1;
-      if (event.type === 'error') continue;
-      const settled = await this.outcome(seen, until - Date.now());
-      if (settled.type !== 'error') return settled;
+      if (failed.includes(event.type)) continue;
+      const settled = await this.until(
+        (item) => [...failed, ...over].includes(item.type),
+        seen,
+        until - Date.now(),
+      );
+      if (!failed.includes(settled.type)) return settled;
       seen = this.events.indexOf(settled) + 1;
     }
   }

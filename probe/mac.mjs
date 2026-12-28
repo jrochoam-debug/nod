@@ -46,8 +46,13 @@ async function open(label, { limit = 900_000, again = true } = {}) {
   const attempts = [{ attempt: 'open', ...pick(await one.outcome(0, limit)) }];
   const details = one.events.findLast((event) => event.type === 'error')?.details;
   if (attempts[0].type === 'error' && again) {
-    const self = await one.selfRecovery(one.events.length, { quiet: 45_000, limit });
-    attempts.push({ attempt: 'by itself', ...(self ? pick(self) : { type: 'nothing' }) });
+    const failed = one.events.length;
+    const self = await one.selfRecovery(failed, { limit });
+    attempts.push({
+      attempt: 'by itself',
+      ...(self ? pick(self) : { type: 'nothing' }),
+      ...one.tries(failed),
+    });
     const from = one.events.length;
     if (self?.type !== 'ready') {
       await one.send('retry');

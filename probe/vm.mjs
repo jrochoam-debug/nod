@@ -213,10 +213,11 @@ export async function attempts(fault, options = {}) {
   const started = Date.now();
   const limit = (fault.limit ?? 600) * 1000;
   const seen = [];
-  const note = (attempt, event) => {
+  const note = (attempt, event, from) => {
     seen.push({
       attempt,
       ...(event ? pick(event) : { type: 'nothing' }),
+      ...(from === undefined ? {} : app.tries(from)),
       at: Math.round((Date.now() - started) / 1000),
     });
     return event;
@@ -237,7 +238,8 @@ export async function attempts(fault, options = {}) {
     const from = app.events.length;
     const self = note(
       cured ? 'by itself after the cause is gone' : 'by itself',
-      await app.selfRecovery(from, { quiet: cured ? 90_000 : 45_000, limit }),
+      await app.selfRecovery(from, { quiet: cured ? 150_000 : 75_000, limit }),
+      from,
     );
     if (self) result = self;
     if (self?.type === 'ready') recovery = 'by itself';

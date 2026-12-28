@@ -32,7 +32,7 @@ jobs:
     if: needs.plan.outputs.vm != '[]'
     name: VM ${{ matrix.group.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.group.minutes || 60 }}
+    timeout-minutes: ${{ matrix.group.minutes || 90 }}
     concurrency: { group: 'probe-startup-linux-${{ matrix.group.name }}', cancel-in-progress: true }
     strategy:
       fail-fast: false

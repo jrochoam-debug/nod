@@ -92,8 +92,13 @@ async function attempts(fault, wrap) {
   let result = await one.outcome(0, 240_000);
   seen.push({ attempt: 'open', ...pick(result) });
   if (result.type === 'error') {
-    const self = await one.selfRecovery(one.events.length, { quiet: 30_000, limit: 180_000 });
-    seen.push({ attempt: 'by itself', ...(self ? pick(self) : { type: 'nothing' }) });
+    const from = one.events.length;
+    const self = await one.selfRecovery(from, { limit: 180_000 });
+    seen.push({
+      attempt: 'by itself',
+      ...(self ? pick(self) : { type: 'nothing' }),
+      ...one.tries(from),
+    });
     if (self) result = self;
   }
   if (result.type === 'error') {

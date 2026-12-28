@@ -204,9 +204,22 @@ if (mode === 'legacy') {
     load('desktop/runtime/index.mjs'),
   ]);
   names = runtimes.computerNames(dataRoot);
+  const { failureReason, ownerAction } = await load('desktop/runtime/failures.mjs').catch(
+    (error) => {
+      if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+      return {};
+    },
+  );
+  const failing = (type) => (error) => {
+    emit(type, facts(error));
+    throw error;
+  };
   const lifecycle = createDesktopLifecycle({
+    failureReason,
+    ownerAction,
     openDatabase: async ({ signal }) => {
-      database = await databases.openDatabase({
+      emit('database-attempt');
+      const opening = databases.openDatabase({
         dataRoot,
         resourcesPath,
         signal,
@@ -217,13 +230,14 @@ if (mode === 'legacy') {
             details: short(details),
           }),
       });
+      database = await opening.catch(failing('database-failed'));
       emit('database', { pendingMove: database.pendingMove });
       return database;
     },
     prepareRuntime: async (options) => {
       if (mode === 'database') return { environment: undefined, close: async () => {} };
       emit('attempt');
-      return runtimes.prepareRuntime({
+      const preparing = runtimes.prepareRuntime({
         ...options,
         dataRoot,
         resourcesPath,
@@ -235,6 +249,7 @@ if (mode === 'legacy') {
             }
           : {}),
       });
+      return preparing.catch(failing('attempt-failed'));
     },
     stopRuntime: () => runtimes.stopRuntime({ dataRoot, resourcesPath }),
     replaceComputer: () => runtimes.replaceComputer({ dataRoot }),
@@ -251,6 +266,7 @@ if (mode === 'legacy') {
           (name) => value[name],
         ),
         ...(value.failure ? facts(value.failure) : {}),
+        ...(value.reason ? { reason: value.reason } : {}),
       }),
     onRuntime: (value) => {
       environment = value.environment;
