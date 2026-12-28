@@ -1,0 +1,130 @@
+name: Startup probe (Windows)
+on:
+  push:
+    branches: [probe/startup-windows]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      subject: ${{ steps.plan.outputs.subject }}
+      groups: ${{ steps.plan.outputs.groups }}
+      only: ${{ steps.plan.outputs.only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          echo "subject=$(tr -d '[:space:]' < probe/subject)" >> "$GITHUB_OUTPUT"
+          echo "groups=$(grep -v '^only ' probe/groups | jq -Rnc '[inputs | select(length > 0)]')" >> "$GITHUB_OUTPUT"
+          echo "only=$(sed -n 's/^only //p' probe/groups | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: windows-2025
+    timeout-minutes: 30
+    concurrency:
+      group: startup-probe-windows-build-${{ needs.plan.outputs.subject }}
+      cancel-in-progress: true
+    env:
+      CI: 'true'
+      NOD_DESKTOP_VERSION: 999.0.0
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: probe-setup
+          key: startup-probe-windows-${{ needs.plan.outputs.subject }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.subject }}
+          persist-credentials: false
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+      - if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: pnpm install --frozen-lockfile && pnpm --dir desktop install --frozen-lockfile
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26.8'
+          cache: false
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: ./.github/scripts/setup-windows-nsis.ps1
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: node desktop/scripts/prepare-windows-electron.mjs
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm run build
+      - if: steps.cache.outputs.cache-hit != 'true'
+        id: runtime
+        run: node .github/scripts/desktop-release.mjs windows-runtime
+      - if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          NOD_WINDOWS_RUNTIME_TAG: ${{ steps.runtime.outputs.windows_runtime_tag }}
+          NOD_WINDOWS_RUNTIME_FINGERPRINT: ${{ steps.runtime.outputs.windows_runtime_fingerprint }}
+        run: node .github/scripts/desktop-release.mjs reuse-windows-runtime
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: node desktop/scripts/build-windows.mjs
+      - if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p probe-setup
+          cp dist/windows/nod-Setup-x64.exe desktop/scripts/windows-installer.nsi probe-setup/
+          printf '%s' '${{ steps.runtime.outputs.windows_runtime_tag }}' > probe-setup/runtime-tag
+          ls -l probe-setup dist/windows
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: probe-setup
+          key: startup-probe-windows-${{ needs.plan.outputs.subject }}
+
+  probe:
+    needs: [plan, build]
+    name: ${{ matrix.group }}
+    runs-on: windows-2025
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    concurrency:
+      group: startup-probe-windows-${{ matrix.group }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: probe-setup
+          key: startup-probe-windows-${{ needs.plan.outputs.subject }}
+          fail-on-cache-miss: true
+      - name: Install the subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node probe/setup.mjs ${{ matrix.group }}
+      - name: Run the faults
+        env:
+          PROBE_ONLY: ${{ needs.plan.outputs.only }}
+          GH_TOKEN: ${{ github.token }}
+        run: node probe/run.mjs ${{ matrix.group }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: startup-probe-windows-${{ matrix.group }}
+          path: probe-results
+          if-no-files-found: ignore
