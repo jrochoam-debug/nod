@@ -19,21 +19,21 @@
   - [x] Canal `jarvis` (`web:jarvis`): respuestas siempre en español, primer párrafo resumen hablado <= 300 caracteres (reescrito si se pasa), audio + texto guardados en un solo mensaje.
   - [x] Cierre automático de pestaña OAuth al conectar apps desde chat o JARVIS (`returnPaths.chat` -> `/connected.html`).
   - [x] Tiempos límite de 15 s en `memory_learn` (y en segundo plano desde JARVIS) y en `trust.check` (nunca aprueba por tiempo).
-- [ ] **Parte 3 — Interfaz JARVIS (`/jarvis`) y núcleo WebGL:**
-  - [ ] Entrada «JARVIS» al final de la barra lateral principal (no dentro de Settings) y ruta `/jarvis` en `access.ts` y `workspace.tsx`.
-  - [ ] Diseño claro y futurista sin scroll en 3 columnas responsivas (ventana angosta oculta tarjetas).
-  - [ ] Núcleo de energía WebGL GPU con 4 estados (en espera, escuchando, pensando, hablando), arranque animado corto, menor FPS en reposo, pausa en pestaña oculta y respeto a `prefers-reduced-motion`.
-  - [ ] Tarjetas con datos reales de Nod: Hora y fecha, En curso, Esperando por ti, Programadas, Uso de hoy, Apps conectadas, Conversación (SOLICITUD / JARVIS), con estados vacíos en español y animaciones de pulso/barrido.
-  - [ ] Franja de estado: modelo, voz, motor de escucha y tiempo de la última respuesta.
-- [ ] **Parte 4 — Escucha y respuestas habladas:**
-  - [ ] Chrome SpeechRecognition (`es-CO`) por defecto + Whisper local (`On this computer` en Settings → Voice & audio) como respaldo y opción.
-  - [ ] Autoenvío tras silencio configurable (2–10 s, defecto 3 s) con aro alrededor del núcleo, extensión para frases incompletas, comandos «espera» / «un momento» / «envíalo» (excluidos del mensaje), botón «Enviar ya».
-  - [ ] Deduplicación de resultados finales y palabras repetidas consecutivas; envío al cerrar micrófono solo si hubo voz; suma a tarea en curso; recuadro con adjuntos y drag-and-drop al núcleo + modo dictado.
-  - [ ] Reproducción inmediata desde la primera frase con texto sincronizado bajo el núcleo, pausa automática del micrófono al hablar, botón «Callar» / tocar núcleo, frase de espera (> 3 s), avisos hablados de aprobaciones y tareas en segundo plano (una sola vez), aviso si no hay voz configurada.
-- [ ] **Parte 5 — Ventana única y decisiones dentro de JARVIS:**
-  - [ ] Bloqueo de ventanas secundarias («JARVIS está abierto en otra ventana» + botón para tomar control).
-  - [ ] Tarjeta «Esperando por ti» separando aprobaciones (Aprobar/Rechazar), preguntas (habladas y respondibles por voz/texto) y pagos/navegador.
-  - [ ] Vista pantalla completa dentro de JARVIS para navegador y pagos del Baúl con columna lateral (micrófono, Callar, Volver a JARVIS), protección contra «sí/adelante/apruebo» hablado en pagos (nunca pide CVV por voz) y botón «Empezar de cero».
+- [x] **Parte 3 — Interfaz JARVIS (`/jarvis`) y núcleo WebGL:**
+  - [x] Entrada «JARVIS» al final de la barra lateral principal (no dentro de Settings) y ruta `/jarvis` en `access.ts` y `workspace.tsx`.
+  - [x] Diseño claro y futurista sin scroll en 3 columnas responsivas (ventana angosta oculta tarjetas).
+  - [x] Núcleo de energía WebGL GPU con 4 estados (en espera, escuchando, pensando, hablando), arranque animado corto, menor FPS en reposo, pausa en pestaña oculta y respeto a `prefers-reduced-motion`.
+  - [x] Tarjetas con datos reales de Nod: Hora y fecha, En curso, Esperando por ti, Programadas, Uso de hoy, Apps conectadas, Conversación (SOLICITUD / JARVIS), con estados vacíos en español y animaciones de pulso/barrido.
+  - [x] Franja de estado: modelo, voz, motor de escucha y tiempo de la última respuesta.
+- [x] **Parte 4 — Escucha y respuestas habladas:**
+  - [x] Chrome SpeechRecognition (`es-CO`) por defecto + Whisper local (`On this computer` en Settings → Voice & audio) como respaldo y opción.
+  - [x] Autoenvío tras silencio configurable (2–10 s, defecto 3 s) con aro alrededor del núcleo, extensión para frases incompletas, comandos «espera» / «un momento» / «envíalo» (excluidos del mensaje), botón «Enviar ya».
+  - [x] Deduplicación de resultados finales y palabras repetidas consecutivas; envío al cerrar micrófono solo si hubo voz; suma a tarea en curso; recuadro con adjuntos y drag-and-drop al núcleo + modo dictado.
+  - [x] Reproducción inmediata desde la primera frase con texto sincronizado bajo el núcleo, pausa automática del micrófono al hablar, botón «Callar» / tocar núcleo, frase de espera (> 3 s), avisos hablados de aprobaciones y tareas en segundo plano (una sola vez), aviso si no hay voz configurada.
+- [x] **Parte 5 — Ventana única y decisiones dentro de JARVIS:**
+  - [x] Bloqueo de ventanas secundarias («JARVIS está abierto en otra ventana» + botón para tomar control).
+  - [x] Tarjeta «Esperando por ti» separando aprobaciones (Aprobar/Rechazar), preguntas (habladas y respondibles por voz/texto) y pagos/navegador.
+  - [x] Vista pantalla completa dentro de JARVIS para navegador y pagos del Baúl con columna lateral (micrófono, Callar, Volver a JARVIS), protección contra «sí/adelante/apruebo» hablado en pagos (nunca pide CVV por voz) y botón «Empezar de cero».
 - [ ] **Parte 6 — Scripts automáticos para Windows (instalación + accesos directos):**
   - [ ] `scripts/windows/instalar-jarvis.ps1` (requisitos, validación fuera de OneDrive/Escritorio/Documentos, `NOD_VAULT_KEY`, `pnpm start`, log con llave oculta, `Set-Clipboard`, accesos directos).
   - [ ] `scripts/windows/iniciar-jarvis.ps1` (arranca Docker Desktop y Nod, pregunta al servidor si JARVIS ya está abierto para enfocar Chrome o abrir app window).

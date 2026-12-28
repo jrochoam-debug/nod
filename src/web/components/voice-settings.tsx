@@ -7,6 +7,7 @@ import { useVoiceRecorder } from './composer/use-voice-recorder';
 import { api, apiResponse, errorMessage, responseError } from '../lib/api';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { savePreferences } from '../lib/preferences';
+import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
 import { useSettingsDraft } from './settings-drafts';
@@ -43,6 +44,11 @@ const replyOptions = [
   { value: 'never', label: 'Off' },
 ] as const;
 
+const speechEngineOptions = [
+  { value: 'chrome', label: 'Chrome (es-CO)' },
+  { value: 'local', label: 'On this computer' },
+] as const;
+
 export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): void }) {
   const {
     data,
@@ -54,6 +60,9 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
   const models = useModels();
   const recorder = useVoiceRecorder('settings-microphone');
   const id = useId();
+  const [speechEngine, setSpeechEngine] = useState<'chrome' | 'local'>(() =>
+    readUiPreference('nod.jarvis.speech-engine') === 'local' ? 'local' : 'chrome',
+  );
   const [permission, setPermission] = useState<PermissionState | 'unknown'>('unknown');
   const [permissionHelp, setPermissionHelp] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -454,6 +463,24 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
               disabled={saving}
               onValueChange={(speechReply) => {
                 if (speechReply !== data.speechReply) void save({ speechReply });
+              }}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Voice input engine"
+            labelId={`${id}-stt-engine`}
+            description="Chrome live Spanish recognition (es-CO) by default, or local Whisper small (q8) forced to your chosen voice language."
+          >
+            <Select
+              aria-labelledby={`${id}-stt-engine`}
+              value={speechEngine}
+              options={speechEngineOptions}
+              onValueChange={(next) => {
+                setSpeechEngine(next);
+                writeUiPreference('nod.jarvis.speech-engine', next);
+                window.dispatchEvent(
+                  new CustomEvent('nod:jarvis-speech-engine', { detail: { engine: next } }),
+                );
               }}
             />
           </SettingRow>

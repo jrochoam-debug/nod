@@ -42,6 +42,7 @@ const PreparedWork = lazy(() =>
   import('./pages/prepared').then((m) => ({ default: m.PreparedWork })),
 );
 const MeetNods = lazy(() => import('./components/meet-nods'));
+const JarvisPage = lazy(() => import('./pages/jarvis').then((m) => ({ default: m.JarvisPage })));
 
 function useSavedDateFormat() {
   const { data } = usePageData<AccountPreferences>('/api/preferences');
@@ -410,6 +411,16 @@ export default function WorkspaceView({
                     <Scheduled
                       onAsk={askInChat}
                       activity={connected ? state?.activity : undefined}
+                    />
+                  )}
+                  {path === '/jarvis' && (
+                    <JarvisPage
+                      state={mainState ?? null}
+                      streams={streams}
+                      connected={connected}
+                      refresh={refresh}
+                      onNavigate={navigate}
+                      onOpenVoiceSettings={() => account.onSettings('Voice & audio')}
                     />
                   )}
                   {preparedWorkId(path) && <PreparedWork key={path} id={preparedWorkId(path)!} />}

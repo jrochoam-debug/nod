@@ -6,6 +6,7 @@ export const sidebarItems = [
   { path: '/channels', label: 'Channels', key: '4' },
   { path: '/usage', label: 'Usage', key: '5' },
   { path: '/vault', label: 'Vault', key: '6' },
+  { path: '/jarvis', label: 'JARVIS', key: '8' },
 ] as const;
 
 type NavigationGuard = (path: string, proceed: () => void) => boolean;

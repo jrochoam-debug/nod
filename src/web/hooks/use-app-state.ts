@@ -212,6 +212,18 @@ export function useAppState(accountId?: string) {
             pageDataCache.revalidateActive('/api/chrome-browser');
             window.dispatchEvent(new CustomEvent('nod:chrome'));
           }
+          if (data.type === 'jarvis_window') {
+            window.dispatchEvent(
+              new CustomEvent('nod:jarvis-window', {
+                detail: {
+                  activeWindowId:
+                    'activeWindowId' in data && typeof data.activeWindowId === 'string'
+                      ? data.activeWindowId
+                      : null,
+                },
+              }),
+            );
+          }
           if (data.type === 'refresh') {
             pageDataCache.revalidateActive();
             const expected = data.eventRevision;

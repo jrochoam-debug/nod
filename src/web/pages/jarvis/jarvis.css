@@ -1,0 +1,973 @@
+.jarvis-shell {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  block-size: 100%;
+  max-block-size: 100dvh;
+  inline-size: 100%;
+  overflow: clip;
+  padding: clamp(10px, 1.2vw, 18px);
+  gap: clamp(8px, 1vw, 14px);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.14), transparent 52%),
+    radial-gradient(circle at 18% 12%, rgba(37, 99, 235, 0.08), transparent 44%),
+    linear-gradient(165deg, #f7fbff 0%, #eef4fb 55%, #e8f0f9 100%);
+  color: #0f172a;
+  font-family:
+    'Inter Variable',
+    system-ui,
+    -apple-system,
+    sans-serif;
+  isolation: isolate;
+}
+
+.jarvis-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-inline-size: 0;
+  z-index: 2;
+}
+
+.jarvis-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.jarvis-brand h1 {
+  margin: 0;
+  font-size: clamp(1rem, 1.4vw, 1.25rem);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #0f172a;
+}
+
+.jarvis-brand-sub {
+  font-size: 0.78rem;
+  color: #475569;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
+.jarvis-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jarvis-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.78);
+  color: #0f172a;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.jarvis-top-btn:hover {
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.4);
+  color: #1d4ed8;
+}
+
+.jarvis-top-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.jarvis-top-btn-danger:hover {
+  border-color: rgba(220, 38, 38, 0.45);
+  color: #b91c1c;
+}
+
+/* Main 3-column non-scrolling grid */
+.jarvis-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(320px, 1.35fr) minmax(220px, 1fr);
+  gap: clamp(10px, 1.3vw, 18px);
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: clip;
+}
+
+.jarvis-beams {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.jarvis-beam-line {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.25);
+  stroke-width: 1.2;
+}
+
+.jarvis-beam-line[data-active='true'] {
+  stroke: rgba(37, 99, 235, 0.42);
+  stroke-width: 1.6;
+}
+
+.jarvis-beam-line[data-waiting='true'] {
+  stroke: rgba(249, 115, 22, 0.55);
+  stroke-width: 1.8;
+}
+
+.jarvis-beam-pulse {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 28 240;
+  opacity: 0;
+}
+
+.jarvis-beam-pulse[data-waiting='true'] {
+  stroke: #f97316;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .jarvis-beam-pulse[data-active='true'],
+  .jarvis-beam-pulse[data-waiting='true'] {
+    opacity: 0.92;
+    animation: jarvisBeamFlow 2.2s linear infinite;
+  }
+}
+
+@keyframes jarvisBeamFlow {
+  from {
+    stroke-dashoffset: 268;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.jarvis-col {
+  display: grid;
+  gap: clamp(8px, 0.9vw, 12px);
+  min-block-size: 0;
+  min-inline-size: 0;
+  z-index: 2;
+}
+
+.jarvis-col-left {
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 0.9fr);
+}
+
+.jarvis-col-right {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.jarvis-col-center {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  justify-items: center;
+  gap: clamp(6px, 0.9vh, 12px);
+  min-block-size: 0;
+  min-inline-size: 0;
+  z-index: 2;
+}
+
+/* Holographic glass cards */
+.jarvis-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: clamp(9px, 1vw, 13px);
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: clip;
+  transition:
+    border-color 200ms ease,
+    box-shadow 200ms ease,
+    background-color 200ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .jarvis-card {
+    transition:
+      transform 220ms ease,
+      border-color 200ms ease,
+      box-shadow 200ms ease,
+      background-color 200ms ease;
+  }
+  .jarvis-card[data-active='true'] {
+    transform: translateY(-2px);
+  }
+}
+
+.jarvis-card[data-active='true'] {
+  border-color: rgba(37, 99, 235, 0.55);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 8px 24px rgba(37, 99, 235, 0.14),
+    inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+}
+
+.jarvis-card-waiting[data-waiting='true'] {
+  border-color: rgba(249, 115, 22, 0.72);
+  background: rgba(255, 250, 244, 0.95);
+  box-shadow:
+    0 8px 26px rgba(249, 115, 22, 0.2),
+    inset 0 0 0 1px rgba(251, 146, 60, 0.35);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .jarvis-card-waiting[data-waiting='true'] {
+    transform: translateY(-2px);
+    animation: jarvisWaitingPulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes jarvisWaitingPulse {
+  0%,
+  100% {
+    box-shadow:
+      0 8px 24px rgba(249, 115, 22, 0.18),
+      inset 0 0 0 1px rgba(251, 146, 60, 0.3);
+  }
+  50% {
+    box-shadow:
+      0 10px 30px rgba(249, 115, 22, 0.34),
+      inset 0 0 0 1px rgba(249, 115, 22, 0.6);
+  }
+}
+
+/* Single light sweep when new data arrives */
+.jarvis-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(56, 189, 248, 0.26) 48%,
+    rgba(255, 255, 255, 0.55) 52%,
+    transparent 80%
+  );
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+
+.jarvis-card-waiting::after {
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(251, 146, 60, 0.28) 50%,
+    transparent 80%
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .jarvis-card[data-sweep='true']::after {
+    animation: jarvisLightSweep 820ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+}
+
+@keyframes jarvisLightSweep {
+  from {
+    transform: translateX(-130%);
+  }
+  to {
+    transform: translateX(130%);
+  }
+}
+
+.jarvis-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jarvis-card-head h2 {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #334155;
+}
+
+.jarvis-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.jarvis-pill-orange {
+  background: rgba(249, 115, 22, 0.16);
+  color: #c2410c;
+}
+
+.jarvis-clock-time {
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  line-height: 1.1;
+}
+
+.jarvis-clock-date {
+  font-size: 0.78rem;
+  color: #475569;
+  text-transform: capitalize;
+}
+
+.jarvis-empty {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.jarvis-empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jarvis-link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: #2563eb;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jarvis-link-btn:hover {
+  text-decoration: underline;
+}
+
+.jarvis-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.jarvis-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(241, 245, 249, 0.78);
+}
+
+.jarvis-item-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jarvis-item-sub {
+  font-size: 0.74rem;
+  color: #475569;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jarvis-waiting-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.jarvis-waiting-section h3 {
+  margin: 0 0 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #c2410c;
+}
+
+.jarvis-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 4px;
+}
+
+.jarvis-usage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jarvis-usage-figure {
+  font-size: clamp(1.1rem, 1.7vw, 1.45rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+}
+
+.jarvis-usage-note {
+  margin: 0;
+  font-size: 0.73rem;
+  color: #1d4ed8;
+  line-height: 1.3;
+}
+
+.jarvis-usage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+.jarvis-chip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jarvis-app-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: #1e3a8a;
+}
+
+.jarvis-app-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+}
+
+.jarvis-convo-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 2px;
+}
+
+.jarvis-convo-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: rgba(241, 245, 249, 0.85);
+}
+
+.jarvis-convo-entry[data-role='assistant'] {
+  background: rgba(239, 246, 255, 0.9);
+  border-inline-start: 2px solid #2563eb;
+}
+
+.jarvis-convo-label {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #475569;
+}
+
+.jarvis-convo-entry[data-role='assistant'] .jarvis-convo-label {
+  color: #1d4ed8;
+}
+
+.jarvis-convo-audio {
+  inline-size: 100%;
+  block-size: 30px;
+}
+
+.jarvis-convo-text {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  line-clamp: 4;
+  overflow: clip;
+}
+
+/* Center WebGL Core */
+.jarvis-core-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: min(300px, 34vh, 72vw);
+  aspect-ratio: 1 / 1;
+}
+
+.jarvis-silence-ring {
+  position: absolute;
+  inset: -6%;
+  inline-size: 112%;
+  block-size: 112%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  opacity: 0.25;
+  transition: opacity 180ms ease;
+}
+
+.jarvis-silence-ring[data-active='true'] {
+  opacity: 1;
+}
+
+.jarvis-silence-track {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.28);
+  stroke-width: 3.5;
+}
+
+.jarvis-silence-fill {
+  fill: none;
+  stroke: #0284c7;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 60ms linear;
+}
+
+.jarvis-silence-ring[data-held='true'] .jarvis-silence-fill {
+  stroke: #f59e0b;
+}
+
+.jarvis-core-button {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.jarvis-core-button:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 6px;
+}
+
+.jarvis-core-stage[data-dragging='true'] .jarvis-core-button {
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.45);
+}
+
+.jarvis-core-canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 50%;
+}
+
+.jarvis-core-badge {
+  position: absolute;
+  inset-block-end: -14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+}
+
+.jarvis-core-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.jarvis-core-stage[data-state='listening'] .jarvis-core-dot {
+  background: #0ea5e9;
+}
+.jarvis-core-stage[data-state='thinking'] .jarvis-core-dot {
+  background: #f59e0b;
+}
+.jarvis-core-stage[data-state='speaking'] .jarvis-core-dot {
+  background: #2563eb;
+}
+
+/* Synchronized live caption below core */
+.jarvis-caption-box {
+  inline-size: min(100%, 480px);
+  min-block-size: 46px;
+  max-block-size: 92px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  text-align: center;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  color: #0f172a;
+  overflow: clip;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  line-clamp: 3;
+}
+
+.jarvis-caption-empty {
+  color: #64748b;
+  font-size: 0.82rem;
+}
+
+/* Notices inside center column */
+.jarvis-notice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  inline-size: min(100%, 500px);
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(254, 243, 199, 0.92);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #92400e;
+  font-size: 0.78rem;
+}
+
+.jarvis-notice-banner[data-kind='error'] {
+  background: rgba(254, 226, 226, 0.92);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #991b1b;
+}
+
+/* Voice controls + text composer */
+.jarvis-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  inline-size: min(100%, 520px);
+}
+
+.jarvis-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jarvis-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.25);
+  transition: filter 140ms ease;
+}
+
+.jarvis-mic-btn:hover {
+  filter: brightness(1.06);
+}
+
+.jarvis-mic-btn[data-open='true'] {
+  background: linear-gradient(135deg, #dc2626, #ea580c);
+  border-color: rgba(220, 38, 38, 0.45);
+  box-shadow: 0 6px 18px rgba(220, 38, 38, 0.25);
+}
+
+.jarvis-mic-btn:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 3px;
+}
+
+.jarvis-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+
+.jarvis-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jarvis-input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  padding: 4px 6px;
+  resize: none;
+  font-family: inherit;
+}
+
+.jarvis-input:focus {
+  outline: none;
+}
+
+.jarvis-composer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: #475569;
+}
+
+.jarvis-meta-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.jarvis-inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.jarvis-silence-select {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.72rem;
+  padding: 2px 6px;
+}
+
+.jarvis-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jarvis-attachment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.jarvis-attachment-pill button {
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 700;
+}
+
+/* Telemetry status bar */
+.jarvis-telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  font-size: 0.74rem;
+  color: #334155;
+  z-index: 2;
+}
+
+.jarvis-telemetry-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.jarvis-telemetry-item strong {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+/* Fullscreen overlay for Browser Handoff & Vault Payment inside JARVIS */
+.jarvis-fullscreen-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  background: #f8fafc;
+}
+
+.jarvis-fullscreen-main {
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.jarvis-fullscreen-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-inline-start: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.jarvis-fullscreen-rail h2 {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.jarvis-fullscreen-rail p {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #475569;
+  line-height: 1.4;
+}
+
+/* Single-window takeover overlay */
+.jarvis-inactive-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgba(241, 245, 249, 0.88);
+  backdrop-filter: blur(10px);
+  padding: 20px;
+}
+
+.jarvis-inactive-card {
+  max-inline-size: 400px;
+  padding: 24px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.jarvis-inactive-card h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.jarvis-inactive-card p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #475569;
+}
+
+/* Narrow windows: hide surrounding cards, keep core + mic + text input */
+@media (max-width: 980px) {
+  .jarvis-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jarvis-col-left,
+  .jarvis-col-right,
+  .jarvis-beams {
+    display: none;
+  }
+  .jarvis-fullscreen-overlay {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .jarvis-fullscreen-rail {
+    border-inline-start: none;
+    border-block-start: 1px solid rgba(148, 163, 184, 0.35);
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+}

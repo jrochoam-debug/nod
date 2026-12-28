@@ -1303,16 +1303,28 @@ export const MessageBubble = memo(function MessageBubble({
                   title={cardTitle}
                 />
               ) : (
-                shownText && (
-                  <MessageText
-                    text={withMentions(shownText, message, bots)}
-                    connectedAppIds={connectedAppIds}
-                    handoff={!streaming && handoff}
-                    handoffPaused={handoffPaused}
-                    handoffTurnId={message.turnId ?? undefined}
-                    scheduleId={streaming ? undefined : message.scheduleId}
-                  />
-                )
+                <>
+                  {message.role === 'assistant' &&
+                    message.attachments.some((attachment) =>
+                      attachment.mimeType.startsWith('audio/'),
+                    ) && (
+                      <MessageAttachments
+                        attachments={message.attachments.filter((attachment) =>
+                          attachment.mimeType.startsWith('audio/'),
+                        )}
+                      />
+                    )}
+                  {shownText && (
+                    <MessageText
+                      text={withMentions(shownText, message, bots)}
+                      connectedAppIds={connectedAppIds}
+                      handoff={!streaming && handoff}
+                      handoffPaused={handoffPaused}
+                      handoffTurnId={message.turnId ?? undefined}
+                      scheduleId={streaming ? undefined : message.scheduleId}
+                    />
+                  )}
+                </>
               )}
               {message.role === 'assistant' &&
                 !streaming &&
@@ -1343,17 +1355,21 @@ export const MessageBubble = memo(function MessageBubble({
                     />
                   </CardPickContext.Provider>
                 ))}
-              {message.role === 'assistant' && message.attachments.length > 0 && (
-                <MessageAttachments
-                  attachments={message.attachments.filter(
-                    (attachment) =>
-                      !message.presentation ||
-                      !presentations
-                        ?.presentationImages(message.presentation)
-                        .some((image) => image.artifactId === attachment.id),
-                  )}
-                />
-              )}
+              {message.role === 'assistant' &&
+                message.attachments.some(
+                  (attachment) => !attachment.mimeType.startsWith('audio/') || Boolean(card),
+                ) && (
+                  <MessageAttachments
+                    attachments={message.attachments.filter(
+                      (attachment) =>
+                        (Boolean(card) || !attachment.mimeType.startsWith('audio/')) &&
+                        (!message.presentation ||
+                          !presentations
+                            ?.presentationImages(message.presentation)
+                            .some((image) => image.artifactId === attachment.id)),
+                    )}
+                  />
+                )}
             </div>
             {!streaming && (
               <TooltipGroup>

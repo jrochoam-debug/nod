@@ -73,8 +73,16 @@ function useAppLinks(hrefs: string[]) {
     void check();
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
+    const channel =
+      typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('nod.apps');
+    if (channel) {
+      channel.onmessage = () => {
+        void check();
+      };
+    }
     return () => {
       controller.abort();
+      channel?.close();
       window.removeEventListener('focus', check);
       document.removeEventListener('visibilitychange', check);
     };

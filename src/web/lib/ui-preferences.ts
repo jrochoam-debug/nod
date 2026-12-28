@@ -7,6 +7,9 @@ type UiPreference =
   | 'nod.artifacts-sort'
   | 'nod.trace-open'
   | 'nod.trace-width'
+  | 'nod.jarvis.speech-engine'
+  | 'nod.jarvis.silence-seconds'
+  | 'nod.jarvis.dictation-mode'
   | `nod.feedback.discovery.${string}`
   | `nod.feedback.report.${string}`
   | `nod.panel-first.${string}`;
