@@ -678,9 +678,12 @@ flows.wsl = [
     title: 'Disk space after a finished computer is unregistered and its folder is removed',
     run: async () => {
       const dataRoot = profile('space');
-      const free = async (label) =>
-        log(`  ${label}: ${Math.round((await freeBytes('D:\\')) / 1024 ** 2)} MB free on D:.`);
-      await free('Before the setup');
+      const free = async (label) => {
+        const megabytes = Math.round((await freeBytes('D:\\')) / 1024 ** 2);
+        log(`  ${label}: ${megabytes} MB free on D:.`);
+        return megabytes;
+      };
+      const before = await free('Before the setup');
       await attempt('H-space', 'setup', { dataRoot, mark: true });
       await free('After the setup');
       const path = join(await disk(dataRoot), 'ext4.vhdx');
@@ -697,13 +700,12 @@ flows.wsl = [
       await delay(60_000);
       await free('A minute later');
       await restartService();
-      await free('After a restart of the WSL service');
-      log(
-        await ps(
-          "Get-ChildItem D:\\ -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 300MB } | ForEach-Object { '  {0} {1:N1} GB' -f $_.FullName, ($_.Length / 1GB) }; (Get-Volume -DriveLetter D | Format-List FileSystem, Size, SizeRemaining, HealthStatus | Out-String).Trim(); (vssadmin list shadowstorage 2>&1 | Out-String).Trim(); exit 0",
-        ),
-      );
-      return ['repaired', '', []];
+      const kept = before - (await free('After a restart of the WSL service'));
+      return [
+        kept < 500 ? 'repaired' : 'stuck',
+        `${kept} MB did not come back after the computer was removed`,
+        [],
+      ];
     },
   },
   {
