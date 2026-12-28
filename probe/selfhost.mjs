@@ -246,7 +246,10 @@ const mapped = async () => {
   if (installed.ok && !before.ok) {
     await root('chmod 666 /var/run/docker.sock');
     await stack.compose('restart runtime');
-    relaxed = await stack.probe();
+    const marked = await stack
+      .mark()
+      .catch((error) => ({ error: tail(error.stderr || error.message) }));
+    relaxed = { marked, ...(await stack.probe()) };
   }
   return { result: before?.ok ? 'repaired' : 'stuck', ...first, withAnOpenSocket: relaxed };
 };
@@ -281,7 +284,10 @@ lxc config device add probe bundles disk source=${bundles}/subject path=${bundle
 };
 
 const rootless = async () => {
-  await root(`apt-get install -y -qq uidmap docker-ce-rootless-extras slirp4netns dbus-user-session >/dev/null
+  await root(`curl -fsSL https://download.docker.com/linux/ubuntu/gpg > /etc/apt/keyrings/probe-docker.asc
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/probe-docker.asc] https://download.docker.com/linux/ubuntu noble stable' > /etc/apt/sources.list.d/probe-docker.list
+apt-get update -qq
+apt-get install -y -qq uidmap docker-ce-rootless-extras slirp4netns dbus-user-session >/dev/null
 systemctl stop docker.socket docker; rm -f /var/run/docker.sock
 sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null
 loginctl enable-linger ${process.env.USER}`);

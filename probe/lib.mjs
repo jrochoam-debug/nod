@@ -23,7 +23,7 @@ export const root = async (script, options) => {
     maxBuffer: 64 * 1024 * 1024,
     ...options,
   });
-  child.child.stdin.end(script);
+  child.child.stdin.end(`main() {\n${script}\n}\nmain </dev/null\n`);
   return (await child).stdout.trim();
 };
 export const log = (value) => {
