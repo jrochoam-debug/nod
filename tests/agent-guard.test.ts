@@ -6015,7 +6015,10 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.equal(unsent.result.status, 'failed');
   assert.match(unsent.result.error ?? '', /^The email was not sent\. Synthetic refused\./);
 
-  const chat = async (answers: Array<{ text?: string; final?: string }>) => {
+  const chat = async (
+    answers: Array<{ text?: string; final?: string }>,
+    overrides: Partial<RuntimeContext> = {},
+  ) => {
     const deltas: string[] = [];
     const requests: string[] = [];
     const run = await fixture(
@@ -6029,7 +6032,7 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
         emit({ type: 'final', text: final });
         emit({ type: 'message_end', status: 'succeeded' });
       },
-      { delta: (text) => void deltas.push(text) },
+      { delta: (text) => void deltas.push(text), ...overrides },
     );
     return { ...run, deltas: deltas.join(''), requests };
   };
@@ -6053,6 +6056,11 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     assert.match(silent.result.error ?? '', /no answer.*even after Nod asked it again/i);
     assert.doesNotMatch(silent.deltas, /NO_REPLY/i);
   }
+
+  const unprompted = await chat([{ final: 'NO_REPLY' }], { automatic: true });
+  assert.equal(unprompted.requests.length, 1);
+  assert.deepEqual(unprompted.replies, []);
+  assert.equal(unprompted.result.status, 'succeeded');
 
   const answeredFirst = await chat([{ text: answer, final: 'NO_REPLY' }]);
   assert.equal(answeredFirst.requests.length, 1);

@@ -2182,6 +2182,7 @@ export function createAgentRuntime(dependencies: {
       let unanswered = false;
       if (
         coordinator &&
+        !context.automatic &&
         silenced &&
         status === 'succeeded' &&
         !stopped &&
