@@ -2,7 +2,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
-import { endsWithNoReplyMarker, isNoReplyMarker, isQuietReply } from '../shared/quiet-reply.ts';
+import { isNoReplyMarker, isQuietReply, isScheduledQuietReply } from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -605,8 +605,9 @@ export function createAgentRuntime(dependencies: {
     const isPlaceholder = (value: string) =>
       Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
     const isMarker = (value: string) =>
-      context.scheduledRun ? endsWithNoReplyMarker(value) : isNoReplyMarker(value);
+      context.scheduledRun ? isScheduledQuietReply(value) : isNoReplyMarker(value);
     let silenced = false;
+    let sharedFile = false;
     const isQuietNudgeReply = (value: string) => {
       if (isQuietReply(value)) return true;
       const trimmed = value.trim();
@@ -1003,6 +1004,7 @@ export function createAgentRuntime(dependencies: {
             taskAction === 'update'
           )
             taskRecorded = true;
+          if (name === 'share_file') sharedFile = true;
           const unsent =
             name === 'send_message' &&
             ((output as ReplyDelivery).withheld || (output as ReplyDelivery).quiet);
@@ -2141,10 +2143,11 @@ export function createAgentRuntime(dependencies: {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
+          const silencedBefore = silenced;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.',
+                `${silenced ? 'You ended this scheduled run with text after a send_message that only said NO_REPLY, so nothing was sent to the owner.' : 'You ended this scheduled run without calling send_message, so nothing was sent to the owner.'}\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.`,
               ),
               [],
               undefined,
@@ -2171,7 +2174,10 @@ export function createAgentRuntime(dependencies: {
             !scheduleBlocked()
           ) {
             const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
-            const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
+            const quietSend = silenced && !silencedBefore;
+            const text =
+              (retryText && !isPlaceholder(retryText) ? retryText : '') ||
+              (quietSend ? '' : undelivered);
             const declined = nudgeSucceeded && (text ? isQuietNudgeReply(text) : silenced);
             if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
               silentSchedule = !taskRecorded;
@@ -2186,7 +2192,7 @@ export function createAgentRuntime(dependencies: {
         status === 'succeeded' &&
         !stopped &&
         !reported &&
-        !taskRecorded &&
+        !sharedFile &&
         !lastReply &&
         !lastPresentation
       ) {

@@ -5,6 +5,11 @@ export const isQuietReply = (value: string) =>
 export const isNoReplyMarker = (value: string) =>
   /^[\s`*_"'“”‘’]*NO_REPLY[\s`*_"'“”‘’.]*$/i.test(value);
 
-export const endsWithNoReplyMarker = (value: string) =>
+const namedNoReply =
+  /NO_REPLY[.@<>/]\S|[\w-][@/]NO_REPLY|<\s*NO_REPLY|\[\s*NO_REPLY\s*\]|\b(?:from|sender|subject|reply-to|to)\s*:[\s`*_"'“”‘’]*NO_REPLY/i;
+
+export const isScheduledQuietReply = (value: string) =>
   isNoReplyMarker(value) ||
-  (isQuietReply(value) && /[.!?:\n][\s`*_"'“”‘’]*NO_REPLY[\s`*_"'“”‘’.]*$/.test(value));
+  (isQuietReply(value) &&
+    !namedNoReply.test(value) &&
+    /^[^\p{L}\p{N}]*NO_REPLY\b|\bNO_REPLY[^\p{L}\p{N}]*$/iu.test(value));

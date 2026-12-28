@@ -5925,6 +5925,12 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     '`NO_REPLY`',
     '**NO_REPLY**',
     'Checked the synthetic feed; nothing new. NO_REPLY',
+    'Nothing new — NO_REPLY',
+    'Nothing new, NO_REPLY',
+    'Nothing new. no_reply',
+    'No changes since last check NO_REPLY',
+    'NO_REPLY — nothing new since the last check.',
+    'NO_REPLY: nothing new',
   ])
     for (const intent of [undefined, 'final']) {
       const quiet = await sendThenEnd({ text, ...(intent ? { intent } : {}) });
@@ -5938,6 +5944,8 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     'Synthetic alert from No_Reply.bank.example: $4,000 charge at 3:12am. Call the bank now.',
     'Synthetic alert from NO_REPLY <alerts@bank.example>: card locked. Call the bank now.',
     '[no_reply] Synthetic alert: card locked. Call the bank now.',
+    'Synthetic alert: card locked. Call the bank now.\nSubject: NO_REPLY',
+    'Synthetic wire of $25,000 awaits approval. From: NO_REPLY',
   ]) {
     const alert = await sendThenEnd({ text });
     assert.deepEqual(alert.replies, [text], text);
@@ -5957,10 +5965,13 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.deepEqual(afterMarker.replies, [briefing]);
   assert.equal(afterMarker.result.status, 'succeeded');
 
-  for (const overrides of [{}, scheduled]) {
+  for (const [overrides, final] of [
+    [{}, 'NO_REPLY'],
+    [scheduled, 'Checked the synthetic feed; nothing new. NO_REPLY'],
+  ] as const) {
     const task = await taskFixture(async (_tools, emit) => {
       emit({ type: 'message_start' });
-      emit({ type: 'final', text: 'NO_REPLY' });
+      emit({ type: 'final', text: final });
       emit({ type: 'message_end', status: 'succeeded' });
     }, overrides);
     assert.ok(!task.replies.some((reply) => /NO_REPLY/.test(reply)), JSON.stringify(task.replies));
@@ -5987,6 +5998,21 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.equal(nudged, 2);
   assert.deepEqual(askedAgain.replies, []);
   assert.equal(askedAgain.result.status, 'succeeded');
+
+  let declining = 0;
+  const declinedAfterText = await fixture(async (tools, emit) => {
+    declining++;
+    if (declining > 1) await call(tools, 'send_message', { text: 'NO_REPLY' });
+    emit({ type: 'message_start' });
+    emit({
+      type: 'final',
+      text: declining > 1 ? '' : 'Checked the synthetic feed; prices unchanged since yesterday.',
+    });
+    emit({ type: 'message_end', status: 'succeeded' });
+  }, scheduled);
+  assert.equal(declining, 2);
+  assert.deepEqual(declinedAfterText.replies, []);
+  assert.equal(declinedAfterText.result.status, 'succeeded');
 
   const observed = await sendThenEnd({ text: 'NO_REPLY' }, (tools) =>
     call(tools, 'nod', {
@@ -6091,6 +6117,41 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     assert.match(silent.result.error ?? '', /no answer.*even after Nod asked it again/i);
     assert.doesNotMatch(silent.deltas, /NO_REPLY/i);
   }
+
+  const stoppedTask = await fixture(
+    async (tools, emit, _options, request) => {
+      if (!request.includes('You answered NO_REPLY'))
+        await call(tools, 'task', { action: 'stop', id: randomUUID() });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'NO_REPLY' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { task: async () => ({ stopped: 1 }) },
+  );
+  assert.equal(stoppedTask.result.status, 'failed');
+  assert.match(stoppedTask.result.error ?? '', /even after Nod asked it again/);
+
+  let sharing = 0;
+  const sharedFile = await fixture(
+    async (tools, emit) => {
+      sharing++;
+      await call(tools, 'share_file', { path: 'synthetic-brief.md' });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'NO_REPLY' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      publish: async () => ({
+        id: randomUUID(),
+        name: 'synthetic-brief.md',
+        mimeType: 'text/markdown',
+        size: 32,
+        url: '/api/artifacts/synthetic-brief',
+      }),
+    },
+  );
+  assert.equal(sharing, 1);
+  assert.equal(sharedFile.result.status, 'succeeded');
 
   const unprompted = await chat([{ final: 'NO_REPLY' }], { automatic: true });
   assert.equal(unprompted.requests.length, 1);
