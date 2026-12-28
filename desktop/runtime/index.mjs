@@ -624,10 +624,12 @@ async function prepareComputerState(root, pendingMove) {
       throw new Error(
         'The Nod local computer configuration is damaged, and Nod can’t rebuild it while your saved data still needs to move out of the private computer.',
       );
-    const configured = await readFile(join(state.limaHome, 'nod/lima.yaml'), 'utf8').then(
-      (text) => JSON.parse(text)?.portForwards?.find((item) => item?.guestPort === 54329)?.hostPort,
-      () => undefined,
-    );
+    const configured = await readFile(join(state.limaHome, 'nod/lima.yaml'), 'utf8')
+      .then(
+        (text) =>
+          JSON.parse(text)?.portForwards?.find((item) => item?.guestPort === 54329)?.hostPort,
+      )
+      .catch(() => undefined);
     await writeFile(
       join(
         root,
