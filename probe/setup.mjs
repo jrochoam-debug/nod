@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, linkSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { freeBytes, installed, log, ps, release, sh, wsl } from './harness.mjs';
+import { builtPack, freeBytes, installed, log, ps, release, sh, wsl } from './harness.mjs';
 
 const setup = resolve('probe-setup');
 const tag = readFileSync(join(setup, 'runtime-tag'), 'utf8').trim();
@@ -12,7 +12,7 @@ log(
     'Set-MpPreference -DisableRealtimeMonitoring $false; foreach ($path in @((Get-MpPreference).ExclusionPath)) { if ($path) { Remove-MpPreference -ExclusionPath $path } }; Start-Sleep -Seconds 5; (Get-MpComputerStatus).RealTimeProtectionEnabled',
   ).catch((error) => error.message),
 );
-const pack = join(release(tag, [runtime]), runtime);
+const pack = join(tag.startsWith('nod-v') ? release(tag, [runtime]) : builtPack(tag), runtime);
 appendFileSync(process.env.GITHUB_ENV, `PROBE_PACK=${pack}\n`);
 const group = process.argv[2];
 if (group.startsWith('app-')) linkSync(pack, join(setup, runtime));

@@ -364,6 +364,27 @@ export function release(name, patterns) {
   return folder;
 }
 
+export function builtPack(run) {
+  const folder = join(spare, 'packs', run);
+  const subject = readFileSync('probe/subject', 'utf8').trim();
+  execFileSync(
+    'gh',
+    [
+      'run',
+      'download',
+      run,
+      '--repo',
+      process.env.GITHUB_REPOSITORY,
+      '--name',
+      `startup-probe-windows-pack-${subject}`,
+      '--dir',
+      folder,
+    ],
+    { stdio: 'inherit' },
+  );
+  return folder;
+}
+
 export async function installWslAgain(engineFolder = engine) {
   const { installWsl } = await import(
     pathToFileURL(join(engineFolder, 'desktop/runtime/windows.mjs')).href
