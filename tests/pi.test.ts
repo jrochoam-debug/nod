@@ -2949,6 +2949,75 @@ test('bash output larger than Pi limits stays in the sandbox and never creates h
   assert.deepEqual(after, before);
 });
 
+test('bash on a full workspace disk names the reason, keeps the exit code and still runs commands', async (t) => {
+  const { prefix, root, workspace } = await hostSandbox(t);
+  const outputs = join(root, 'workspace/.nod/outputs');
+  await mkdir(outputs, { recursive: true });
+  const mountable = await new Promise<boolean>((resolve) =>
+    spawn('unshare', ['-rm', 'sh', '-c', 'mount -t tmpfs -o size=64k tmpfs "$1"', 'sh', outputs], {
+      stdio: 'ignore',
+    })
+      .on('error', () => resolve(false))
+      .on('close', (code) => resolve(code === 0)),
+  );
+  if (!mountable) return t.skip('a user namespace with a tmpfs mount is not available');
+  const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+  const disk = (size: string, full: boolean): WorkspaceSession => ({
+    ...workspace,
+    exec: (command, options) =>
+      workspace.exec(
+        `exec unshare -rm bash --norc -c ${quote(
+          `mount -t tmpfs -o size=${size} tmpfs "$1" || exit 99; ${full ? 'cat /dev/zero > "$1/filler" 2>/dev/null; ' : ''}exec bash --norc -c "$2"`,
+        )} bash ${quote(`${prefix}/workspace/.nod/outputs`)} ${quote(command)}`,
+        options,
+      ),
+  });
+  const bash = async (session: WorkspaceSession, params: Record<string, unknown>) => {
+    const result = await createSandbox(session)
+      .find((tool) => tool.name === 'bash')!
+      .execute(randomUUID(), params, undefined, undefined, undefined as never);
+    return {
+      error: result.isError === true,
+      text: result.content.map((part) => (part.type === 'text' ? part.text : '')).join(''),
+    };
+  };
+
+  for (const command of ['echo ok', 'echo failed >&2; exit 3', 'seq 1 400000 | tail -n 2'])
+    assert.deepEqual(
+      await bash(disk('8m', false), { command }),
+      await bash(workspace, { command }),
+    );
+
+  const full = disk('64k', true);
+  const ran = /The workspace disk is full \(No space left on device\)\. The command ran/;
+  const echoed = await bash(full, { command: 'echo ok' });
+  assert.equal(echoed.error, false, echoed.text);
+  assert.match(echoed.text, /^ok\n/);
+  assert.match(echoed.text, ran);
+  const failed = await bash(full, { command: 'echo ok; exit 3' });
+  assert.equal(failed.error, true);
+  assert.match(failed.text, /^ok\n/);
+  assert.match(failed.text, ran);
+  assert.match(failed.text, /Command exited with code 3$/);
+  assert.match(
+    (await bash(full, { command: 'du -sk .nod/outputs' })).text,
+    /^\d+\t\.nod\/outputs\n/,
+  );
+  assert.match(
+    (await bash(full, { command: 'rm -- .nod/outputs/filler && echo freed' })).text,
+    /^freed\n/,
+  );
+  await assert.rejects(bash(full, { command: 'sleep 5', timeout: 1 }), /timed out after 1 seconds/);
+
+  const filling = await bash(disk('64k', false), { command: 'seq 1 100000; exit 4' });
+  assert.equal(filling.error, true);
+  assert.match(filling.text, /^1\n2\n/);
+  assert.match(filling.text, ran);
+  assert.match(filling.text, /may be incomplete/);
+  assert.match(filling.text, /Command exited with code 4$/);
+  for (const result of [echoed, failed, filling]) assert.doesNotMatch(result.text, /did not run/);
+});
+
 test('the owner command stream records exit status and output without known secrets', async (t) => {
   const { workspace } = await hostSandbox(t);
   const directory = await mkdtemp(join(tmpdir(), 'nod-command-stream-'));
