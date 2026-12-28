@@ -253,13 +253,13 @@ const mapped = async () => {
   return { result: before?.ok ? 'repaired' : 'stuck', ...first, withAnOpenSocket: relaxed };
 };
 
-const container = async () => {
+const container = (size) => async () => {
   await root(
     `
 snap list lxd >/dev/null 2>&1 || snap install lxd
 lxd init --auto
 iptables -P FORWARD ACCEPT
-lxc launch ubuntu:24.04 probe -c security.nesting=true -c security.syscalls.intercept.mknod=true -c security.syscalls.intercept.setxattr=true
+lxc launch ubuntu:24.04 probe -c security.nesting=true -c security.syscalls.intercept.mknod=true -c security.syscalls.intercept.setxattr=true${size ? ` -c security.idmap.isolated=true -c security.idmap.size=${size}` : ''}
 for i in $(seq 60); do lxc exec probe -- getent hosts download.docker.com >/dev/null && break; sleep 2; done
 lxc exec probe -- sh -c 'curl -fsSL https://get.docker.com | sh' >/dev/null 2>&1
 lxc exec probe -- mkdir -p ${bundles}
@@ -479,7 +479,11 @@ for i in $(seq 40); do docker version >/dev/null 2>&1 && break; sleep 1; done`);
       });
   }
   return {
-    result: before?.ok ? 'repaired' : 'stuck',
+    result: before?.ok
+      ? 'repaired'
+      : /Docker Engine \d+ or newer/.test(installed.output)
+        ? 'named'
+        : 'stuck',
     engine,
     installed,
     before,
@@ -514,7 +518,13 @@ const faults = [
     id: 'P2-container',
     row: 'P2',
     fault: 'Docker inside an unprivileged LXC container: bot command',
-    run: container,
+    run: container(),
+  },
+  {
+    id: 'P2-container-64k',
+    row: 'P2',
+    fault: 'Docker inside an unprivileged LXC container with 65,536 user IDs: bot command',
+    run: container(65_536),
   },
   { id: 'P2-rootless', row: 'P2', fault: 'rootless Docker: bot command', run: rootless },
   {

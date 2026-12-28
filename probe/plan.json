@@ -118,6 +118,10 @@
       "faults": "P2-container"
     },
     {
+      "name": "server-container-64k",
+      "faults": "P2-container-64k"
+    },
+    {
       "name": "server-rootless",
       "faults": "P2-rootless"
     },
