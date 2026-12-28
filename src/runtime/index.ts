@@ -2,7 +2,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
-import { isNoReplyMarker, isQuietReply } from '../shared/quiet-reply.ts';
+import { endsWithNoReplyMarker, isNoReplyMarker, isQuietReply } from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -605,7 +605,7 @@ export function createAgentRuntime(dependencies: {
     const isPlaceholder = (value: string) =>
       Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
     const isMarker = (value: string) =>
-      context.scheduledRun ? isQuietReply(value) : isNoReplyMarker(value);
+      context.scheduledRun ? endsWithNoReplyMarker(value) : isNoReplyMarker(value);
     let silenced = false;
     const isQuietNudgeReply = (value: string) => {
       if (isQuietReply(value)) return true;
@@ -2136,7 +2136,7 @@ export function createAgentRuntime(dependencies: {
         !scheduleObserved
       ) {
         const undelivered = stripToolMarkup(finalText);
-        const quietEnding = silenced || (Boolean(undelivered) && isQuietReply(undelivered));
+        const quietEnding = undelivered ? isQuietReply(undelivered) : silenced;
         if (!quietEnding && (undelivered || (!taskRecorded && !scheduleBlocked()))) {
           finalText = '';
           answered = false;
@@ -2167,13 +2167,12 @@ export function createAgentRuntime(dependencies: {
             status === 'succeeded' &&
             !stopped &&
             !reported &&
-            !silenced &&
             !scheduleObserved &&
             !scheduleBlocked()
           ) {
             const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
             const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
-            const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
+            const declined = nudgeSucceeded && (text ? isQuietNudgeReply(text) : silenced);
             if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
               silentSchedule = !taskRecorded;
           }
@@ -2187,6 +2186,7 @@ export function createAgentRuntime(dependencies: {
         status === 'succeeded' &&
         !stopped &&
         !reported &&
+        !taskRecorded &&
         !lastReply &&
         !lastPresentation
       ) {

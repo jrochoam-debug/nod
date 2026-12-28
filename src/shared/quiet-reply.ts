@@ -4,3 +4,7 @@ export const isQuietReply = (value: string) =>
 
 export const isNoReplyMarker = (value: string) =>
   /^[\s`*_"'“”‘’]*NO_REPLY[\s`*_"'“”‘’.]*$/i.test(value);
+
+export const endsWithNoReplyMarker = (value: string) =>
+  isNoReplyMarker(value) ||
+  (isQuietReply(value) && /[.!?:\n][\s`*_"'“”‘’]*NO_REPLY[\s`*_"'“”‘’.]*$/.test(value));

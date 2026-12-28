@@ -5934,6 +5934,41 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
       assert.equal(quiet.result.spokenReply, undefined, text);
     }
 
+  for (const text of [
+    'Synthetic alert from No_Reply.bank.example: $4,000 charge at 3:12am. Call the bank now.',
+    'Synthetic alert from NO_REPLY <alerts@bank.example>: card locked. Call the bank now.',
+    '[no_reply] Synthetic alert: card locked. Call the bank now.',
+  ]) {
+    const alert = await sendThenEnd({ text });
+    assert.deepEqual(alert.replies, [text], text);
+    assert.equal(alert.result.status, 'succeeded', text);
+  }
+
+  const briefing = 'Synthetic briefing: three new items today.';
+  let briefed = 0;
+  const afterMarker = await fixture(async (tools, emit) => {
+    briefed++;
+    if (briefed === 1) await call(tools, 'send_message', { text: 'NO_REPLY' });
+    const final = briefed === 1 ? briefing : '';
+    emit({ type: 'message_start' });
+    emit({ type: 'final', text: final });
+    emit({ type: 'message_end', status: 'succeeded' });
+  }, scheduled);
+  assert.deepEqual(afterMarker.replies, [briefing]);
+  assert.equal(afterMarker.result.status, 'succeeded');
+
+  for (const overrides of [{}, scheduled]) {
+    const task = await taskFixture(async (_tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'NO_REPLY' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    }, overrides);
+    assert.ok(!task.replies.some((reply) => /NO_REPLY/.test(reply)), JSON.stringify(task.replies));
+    assert.equal(task.result.result, undefined);
+    assert.doesNotMatch(task.result.spokenReply ?? '', /NO_REPLY/);
+    assert.doesNotMatch(task.result.completed ?? '', /NO_REPLY/);
+  }
+
   const mentioned = `Synthetic note: ${'the feed lists NO_REPLY as a sender label in long entries. '.repeat(4)}`;
   const longer = await sendThenEnd({ text: mentioned });
   assert.deepEqual(longer.replies, [mentioned.trim()]);
