@@ -135,13 +135,17 @@ async function launch(fault, label, options = {}) {
       ? current.seen
           .filter(({ kind }) => !['windows', 'main'].includes(kind))
           .map(
-            ({ at, kind, ...rest }) =>
-              `${Math.round((at - started) / 1000)}s ${kind} ${JSON.stringify(rest)}`,
+            ({ at: _at, up, kind, ...rest }) =>
+              `${Math.round(up / 1000)}s ${kind} ${JSON.stringify(rest)}`,
           )
           .slice(0, 14)
       : undefined,
   };
   log(JSON.stringify(value));
+  if (!done)
+    log(
+      `  Startup log: ${JSON.stringify(current.fresh.slice(-30).map((line) => line.slice(0, 240)))}`,
+    );
   return { ...value, state: current };
 }
 
@@ -451,7 +455,7 @@ const skip = (group, id, tag, slow) => {
     {
       id,
       title: slow
-        ? `Update from ${tag} on a slow PC: one CPU, a constant disk writer, Defender on, and the clock moves 15 minutes`
+        ? `Update from ${tag} on a slow PC: one CPU, a constant disk writer, Defender on${slow.clock ? ', and the clock moves 15 minutes' : ''}`
         : `Update from ${tag} straight to the subject, with data`,
       old: tag,
       run: async () => {
@@ -499,7 +503,7 @@ const skip = (group, id, tag, slow) => {
         log(`  Data is ${inside ? 'inside the computer' : 'on the PC'}.`);
         await install(setupFile);
         await observe();
-        const load = slow && (await slowDown());
+        const load = slow && (await slowDown(slow));
         const updated = await launch(id, 'first start after the update', {
           limit: slow ? 1_500_000 : 700_000,
           until: slow ? complete : ({ prepared, listening }) => prepared && listening,
@@ -525,9 +529,10 @@ const skip = (group, id, tag, slow) => {
 };
 skip('app-h3-0100', 'H3-0.10.0', 'nod-v0.10.0');
 skip('app-h3-01017', 'H3-0.10.17', 'nod-v0.10.17');
-skip('app-s2', 'S2', 'nod-v0.11.3', true);
+skip('app-s2', 'S2', 'nod-v0.11.3', { clock: true });
+skip('app-s2-slow', 'S2-slow', 'nod-v0.11.3', { clock: false });
 
-async function slowDown() {
+async function slowDown({ clock: moves }) {
   const file = join(root, 'disk-writer.bin');
   const writer = spawn(
     process.execPath,
@@ -552,6 +557,7 @@ async function slowDown() {
           .once('exit', accept),
       ),
     during: async () => {
+      if (!moves) return;
       await delay(25_000);
       await clock(15);
       moved = true;
@@ -614,6 +620,7 @@ const interrupted = (group, id, title, { before, during, open }) => {
         log(
           `  The installer ended after ${Math.round((Date.now() - started) / 1000)} s. resources: ${existsSync(join(installed, 'resources'))}, complete: ${existsSync(pages)}, previous-resources: ${existsSync(previous)}, files: ${existsSync(oldFiles) ? 'old' : existsSync(pages) ? 'new' : 'broken'}.`,
         );
+        const outcome = existsSync(oldFiles) ? 'old' : existsSync(pages) ? 'new' : 'broken';
         await release?.();
         const byItself = await waitUntil(running, { limit: 60_000, every: 1000 });
         log(`  Nod ${byItself ? 'opened by itself' : 'did not open by itself'}.`);
@@ -653,17 +660,22 @@ const interrupted = (group, id, title, { before, during, open }) => {
         }
         const { ok, lost } = existsSync(pages) ? await kept(id) : { ok: false, lost: false };
         const applied = updates.some((line) => /applied/.test(line));
+        const told = shown.some(({ text }) => /updat/i.test(text));
         return [
-          lost ? 'data-lost' : ready && alive && ok ? 'repaired' : 'stuck',
+          lost
+            ? 'data-lost'
+            : ready && alive && ok && byItself && (outcome === 'new' || told)
+              ? 'repaired'
+              : 'stuck',
           [
+            `the installer left ${outcome} files`,
             byItself ? 'Nod opened by itself' : owner ? 'the owner had to open Nod' : '',
             ready ? 'the service ran' : 'the service never ran',
             files
               ? ''
               : `installed files incomplete${after ? ', running the installer again repaired them' : ''}`,
-            applied
-              ? 'the log states whether the update was applied'
-              : 'nothing states the failed update',
+            outcome !== 'new' &&
+              `the failed update is ${told ? 'shown to the owner' : applied ? 'stated only in the log' : 'stated nowhere'}`,
           ]
             .filter(Boolean)
             .join('; '),

@@ -9,7 +9,7 @@ const config = existsSync(`${folder}/config.json`)
 const emit = (kind, value = {}) =>
   appendFileSync(
     `${folder}/events.jsonl`,
-    `${JSON.stringify({ at: Date.now(), kind, ...value })}\n`,
+    `${JSON.stringify({ at: Date.now(), up: performance.now(), kind, ...value })}\n`,
   );
 emit('main', { version: app.getVersion(), pid: process.pid });
 
