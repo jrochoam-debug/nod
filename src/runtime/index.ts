@@ -2,7 +2,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
-import { isNoReplyMarker, isQuietReply, isScheduledQuietReply } from '../shared/quiet-reply.ts';
+import { isNoReplyMarker, isQuietReply } from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -604,11 +604,10 @@ export function createAgentRuntime(dependencies: {
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
     const isPlaceholder = (value: string) =>
       Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
-    const isMarker = (value: string) =>
-      context.scheduledRun ? isScheduledQuietReply(value) : isNoReplyMarker(value);
     let silenced = false;
     let quietSends = 0;
-    let sharedFile = false;
+    let heldMarker = false;
+    let acknowledged = false;
     const isQuietNudgeReply = (value: string) => {
       if (isQuietReply(value)) return true;
       const trimmed = value.trim();
@@ -652,7 +651,7 @@ export function createAgentRuntime(dependencies: {
       const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
       if (trimmed && !visual && isPlaceholder(trimmed))
         return { delivered: false, presentation: outcome, withheld: true };
-      if (trimmed && !visual && isMarker(trimmed)) {
+      if (!visual && isNoReplyMarker(trimmed)) {
         silenced = true;
         quietSends++;
         return { delivered: false, presentation: outcome, quiet: true };
@@ -1006,7 +1005,13 @@ export function createAgentRuntime(dependencies: {
             taskAction === 'update'
           )
             taskRecorded = true;
-          if (name === 'share_file') sharedFile = true;
+          if (
+            name === 'share_file' ||
+            (name === 'react_to_message' &&
+              (params as { reaction?: unknown } | null)?.reaction &&
+              (output as { status?: unknown } | undefined)?.status !== 'skipped')
+          )
+            acknowledged = true;
           const unsent =
             name === 'send_message' &&
             ((output as ReplyDelivery).withheld || (output as ReplyDelivery).quiet);
@@ -1524,6 +1529,18 @@ export function createAgentRuntime(dependencies: {
           partial?: boolean,
         ) => {
           const chat = !context.taskContext && !handoff;
+          if (
+            context.scheduledRun &&
+            !presentation &&
+            !heldMarker &&
+            isQuietReply(text) &&
+            !isNoReplyMarker(text)
+          ) {
+            heldMarker = true;
+            silenced = true;
+            quietSends++;
+            return { delivered: false, presentation: 'none', quiet: true, held: true } as const;
+          }
           const delivery = await deliverReply(text, id, replyToMessageId, presentation, handoff);
           if (delivery.delivered && chat && !partial) {
             spoke = true;
@@ -2006,7 +2023,7 @@ export function createAgentRuntime(dependencies: {
             modelError = undefined;
             modelIncomplete = undefined;
             finalText = context.taskContext ? stripToolMarkup(event.text) : event.text.trim();
-            answered ||= Boolean(finalText);
+            answered ||= Boolean(finalText) && !isNoReplyMarker(finalText);
           }
           if (stopped || !speaks) return;
           if (event.type === 'text_delta') {
@@ -2149,7 +2166,7 @@ export function createAgentRuntime(dependencies: {
           try {
             await session!.prompt(
               instruct(
-                `${silenced ? 'You ended this scheduled run with text after a send_message that only said NO_REPLY, so nothing was sent to the owner.' : 'You ended this scheduled run without calling send_message, so nothing was sent to the owner.'}\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.`,
+                `${silenced ? 'You ended this scheduled run with text after a send_message that said NO_REPLY, so nothing was sent to the owner.' : 'You ended this scheduled run without calling send_message, so nothing was sent to the owner.'}\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.`,
               ),
               [],
               undefined,
@@ -2186,7 +2203,7 @@ export function createAgentRuntime(dependencies: {
           }
         }
       }
-      let unanswered = false;
+      let askedAgain = false;
       if (
         coordinator &&
         !context.automatic &&
@@ -2194,10 +2211,11 @@ export function createAgentRuntime(dependencies: {
         status === 'succeeded' &&
         !stopped &&
         !reported &&
-        !sharedFile &&
+        !acknowledged &&
         !lastReply &&
         !lastPresentation
       ) {
+        askedAgain = true;
         speakNext = true;
         await session!.prompt(
           instruct(
@@ -2207,7 +2225,6 @@ export function createAgentRuntime(dependencies: {
           undefined,
         );
         await settlePrompt();
-        unanswered = status === 'succeeded' && !reported && !lastReply && !lastPresentation;
       }
       if (
         context.taskContext &&
@@ -2219,7 +2236,7 @@ export function createAgentRuntime(dependencies: {
         !taskRecorded &&
         !scheduleObserved &&
         !lastNote &&
-        !finalText
+        (!finalText || isNoReplyMarker(finalText))
       ) {
         try {
           await session!.prompt(
@@ -2246,13 +2263,14 @@ export function createAgentRuntime(dependencies: {
         lastNote
       )
         await deliverReply(lastNote);
+      const unanswered = askedAgain && !reported && !lastReply && !lastPresentation;
       const result =
         context.taskContext &&
         finalText &&
         !finalDelivered &&
         finalText !== lastReply &&
         !isPlaceholder(finalText) &&
-        !isMarker(finalText)
+        !isNoReplyMarker(finalText)
           ? finalText
           : undefined;
       const spokenReply = result || lastReply;
@@ -2260,7 +2278,7 @@ export function createAgentRuntime(dependencies: {
         context.taskContext && status === 'succeeded'
           ? finalDelivered
             ? lastReply
-            : isMarker(finalText)
+            : isNoReplyMarker(finalText)
               ? ''
               : finalText
           : '';

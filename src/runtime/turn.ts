@@ -9,6 +9,7 @@ export interface ReplyDelivery {
   presentation: 'none' | 'original';
   withheld?: true;
   quiet?: true;
+  held?: true;
 }
 
 export interface Turn {

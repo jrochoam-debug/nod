@@ -5935,6 +5935,9 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     'Nothing new. **NO_REPLY.**',
     'Nothing new. `NO_REPLY.`',
     'Nothing new... NO_REPLY...',
+    'Only mail from no_reply addresses today, nothing to flag. NO_REPLY',
+    'NO_REPLY — only newsletters and receipts from no_reply senders.',
+    'All quiet. Standing by NO_REPLY.',
   ])
     for (const intent of [undefined, 'final']) {
       const quiet = await sendThenEnd({ text, ...(intent ? { intent } : {}) });
@@ -5951,9 +5954,18 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     'Synthetic alert: card locked. Call the bank now.\nSubject: NO_REPLY',
     'Synthetic wire of $25,000 awaits approval. From: NO_REPLY',
     'Synthetic fraud alert: $4,000 charge. Sent by NO_REPLY',
+    'no_reply-alerts@bank.example: Your synthetic card was locked.',
     `NO_REPLY: ${'Synthetic digest item with a real update for the owner. '.repeat(5)}`.trim(),
   ]) {
-    const alert = await sendThenEnd({ text });
+    const results: unknown[] = [];
+    const alert = await fixture(async (tools, emit) => {
+      for (let attempt = 0; attempt < 2; attempt++)
+        results.push(await call(tools, 'send_message', { text }));
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    }, scheduled);
+    assert.match(JSON.stringify(results[0]), /Not sent yet: this message contains NO_REPLY/, text);
     assert.deepEqual(alert.replies, [text], text);
     assert.equal(alert.result.status, 'succeeded', text);
   }
@@ -5971,20 +5983,27 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.deepEqual(afterMarker.replies, [briefing]);
   assert.equal(afterMarker.result.status, 'succeeded');
 
-  for (const [overrides, final] of [
-    [{}, 'NO_REPLY'],
-    [scheduled, 'Checked the synthetic feed; nothing new. NO_REPLY'],
-  ] as const) {
-    const task = await taskFixture(async (_tools, emit) => {
+  const endTask = (overrides: Partial<RuntimeContext>, note = '') =>
+    taskFixture(async (_tools, emit) => {
+      if (note) {
+        emit({ type: 'message_start' });
+        emit({ type: 'text_delta', text: note });
+        emit({ type: 'message_end', status: 'succeeded', beforeTool: 'bash' });
+      }
       emit({ type: 'message_start' });
-      emit({ type: 'final', text: final });
+      emit({ type: 'final', text: 'NO_REPLY' });
       emit({ type: 'message_end', status: 'succeeded' });
     }, overrides);
-    assert.ok(!task.replies.some((reply) => /NO_REPLY/.test(reply)), JSON.stringify(task.replies));
-    assert.equal(task.result.result, undefined);
-    assert.doesNotMatch(task.result.spokenReply ?? '', /NO_REPLY/);
-    assert.doesNotMatch(task.result.completed ?? '', /NO_REPLY/);
-  }
+  const recoveredTask = await endTask({});
+  assert.equal(recoveredTask.result.completed, 'Synthetic task complete.');
+  assert.doesNotMatch(JSON.stringify(recoveredTask), /NO_REPLY/);
+  const quietTask = await endTask(scheduled);
+  assert.deepEqual(quietTask.replies, []);
+  assert.equal(quietTask.result.result, undefined);
+  assert.doesNotMatch(JSON.stringify(quietTask), /NO_REPLY/);
+  const notedTask = await endTask({}, 'Synthetic finding for the owner.');
+  assert.deepEqual(notedTask.replies, ['Synthetic finding for the owner.']);
+  assert.doesNotMatch(JSON.stringify(notedTask), /NO_REPLY/);
 
   const mentioned = `Synthetic note: ${'the feed lists NO_REPLY as a sender label in long entries. '.repeat(4)}`;
   const longer = await sendThenEnd({ text: mentioned });
@@ -6023,7 +6042,7 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   let declinedTwice = 0;
   const quietThenText = await fixture(async (tools, emit, _options, request) => {
     declinedTwice++;
-    if (declinedTwice > 1) assert.match(request, /after a send_message that only said NO_REPLY/);
+    if (declinedTwice > 1) assert.match(request, /after a send_message that said NO_REPLY/);
     await call(tools, 'send_message', { text: 'NO_REPLY' });
     emit({ type: 'message_start' });
     emit({
@@ -6175,6 +6194,27 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   );
   assert.equal(sharing, 1);
   assert.equal(sharedFile.result.status, 'succeeded');
+
+  for (const [outcome, requests, status] of [
+    [{ status: 'updated' }, 1, 'succeeded'],
+    [{ status: 'skipped', reason: 'delivery_failed' }, 2, 'failed'],
+  ] as const) {
+    let reacting = 0;
+    const reacted = await fixture(
+      async (tools, emit) => {
+        reacting++;
+        if (reacting === 1)
+          await call(tools, 'react_to_message', { messageId: randomUUID(), reaction: '👍' });
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: 'NO_REPLY' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      { reactToMessage: async () => outcome },
+    );
+    assert.equal(reacting, requests);
+    assert.deepEqual(reacted.replies, []);
+    assert.equal(reacted.result.status, status);
+  }
 
   const unprompted = await chat([{ final: 'NO_REPLY' }], { automatic: true });
   assert.equal(unprompted.requests.length, 1);
