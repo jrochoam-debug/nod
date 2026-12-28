@@ -86,21 +86,30 @@ export function applyOps(
     const texts = (items: typeof messages) =>
       [...new Set(items.map(({ text }) => foldQuote(text)))].sort();
     const support = texts(evidence);
-    const groups = [support];
-    if (evidence.length !== cited.length) groups.push(texts(cited));
-    if (support.length > 1) groups.push(...support.map((text) => [text]));
+    const citations = evidence.length === cited.length ? support : texts(cited);
     for (const previous of op.replaces) {
       const entry = locate(tree, previous);
       if (!entry || previous === target || (origin === 'inferred' && entry.origin !== 'inferred'))
         continue;
-      const corrections = new Set(
-        groups.map((group) =>
-          createHash('sha256')
-            .update(JSON.stringify([previous, group]))
-            .digest('hex'),
-        ),
-      );
-      if (saved.corrections?.some((key) => corrections.has(key))) continue;
+      const fingerprint = (group: string[]) =>
+        createHash('sha256')
+          .update(JSON.stringify([previous, group]))
+          .digest('hex');
+      const correction = {
+        cited: fingerprint(citations),
+        support: support.map((text) => fingerprint([text])),
+      };
+      const keys = new Set(correction.support);
+      const legacy = fingerprint(support);
+      const repeated = saved.corrections?.some((prior) => {
+        if (typeof prior === 'string')
+          return prior === legacy || prior === correction.cited || keys.has(prior);
+        if (prior.cited === correction.cited) return true;
+        if (prior.support.length <= keys.size) return prior.support.every((key) => keys.has(key));
+        const previousKeys = new Set(prior.support);
+        return correction.support.every((key) => previousKeys.has(key));
+      });
+      if (repeated) continue;
       const single =
         created &&
         op.replaces.length === 1 &&
@@ -109,7 +118,7 @@ export function applyOps(
         );
       if (!single) delete saved.revision;
       archive(tree, entry, 'superseded', now, single ? saved : target);
-      saved.corrections = [...(saved.corrections ?? []), ...corrections];
+      saved.corrections = [...(saved.corrections ?? []), correction];
       applied.push({ operation: 'archive', path: previous, text: entry.text });
     }
   };

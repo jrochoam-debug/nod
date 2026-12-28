@@ -94,6 +94,11 @@ export const factSchema = z
   .strict()
   .refine((fact) => !fact.validFrom || !fact.validTo || fact.validFrom <= fact.validTo);
 
+const fingerprint = z.hash('sha256');
+const correction = z.object({
+  cited: fingerprint,
+  support: z.array(fingerprint).min(1),
+});
 const entryFields = z.object({
   area,
   slug,
@@ -108,7 +113,10 @@ const entryFields = z.object({
   quote: lines(400).optional().catch(undefined),
   bot: z.uuid().optional(),
   revision: id.optional().catch(undefined),
-  corrections: z.array(z.hash('sha256')).optional().catch(undefined),
+  corrections: z
+    .array(z.union([correction, fingerprint]))
+    .optional()
+    .catch(undefined),
 });
 const evidenced = (entry: z.infer<typeof entryFields>) =>
   entry.sources.length > 0 || !!entry.edited || entry.origin === 'email';

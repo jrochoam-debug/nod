@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -3326,6 +3326,127 @@ test('changing citations on a repeated correction preserves the reused note and 
       assert.equal(final.archive.at(-1)?.text, 'Prefers weekly summaries.');
     });
   }
+});
+
+test('corrections at a reused path compare complete evidence groups, not individual shared messages', async () => {
+  const memory = createMemoryService({
+    pool: {} as pg.Pool,
+    ownerId: 'owner',
+    store: memoryObjectStore(),
+  });
+  const messages = [
+    'Use SMS instead of email.',
+    'Use SMS for updates.',
+    'Use SMS instead of weekly summaries.',
+    'Use SMS instead of phone calls.',
+    'Send updates by SMS.',
+  ].map((text, index) => ({ id: ids[index], text }));
+  const note = (text: string) => memory.restate([{ area: 'preferences', slug: 'updates', text }]);
+  const correct = async (m: number[], quote = 'Use SMS') => {
+    const result = await memory.edit(
+      (tree) =>
+        applyOps(
+          tree,
+          [
+            {
+              op: 'add',
+              area: 'preferences',
+              slug: 'sms',
+              text: 'Prefers SMS updates.',
+              replaces: ['preferences/updates'],
+              m,
+              quote,
+              sensitive: false,
+            },
+          ],
+          messages,
+          when,
+          'stated',
+        ),
+      { chat: null },
+    );
+    assert.deepEqual(result.rejected, []);
+    return memory.load();
+  };
+  await note('Prefers email updates.');
+  const first = await correct([1, 2, 5]);
+  await note('Prefers weekly summaries.');
+  const requoted = await correct([5, 2, 1], 'Send updates by SMS');
+  assert.deepEqual(requoted.archive, first.archive);
+  const changed = await correct([2, 3]);
+  assert.deepEqual(
+    changed.entries.map((entry) => entry.text),
+    ['Prefers SMS updates.'],
+  );
+  assert.deepEqual(
+    changed.archive.map((entry) => entry.text),
+    ['Prefers email updates.', 'Prefers weekly summaries.'],
+  );
+  assert.deepEqual(changed.entries[0].sources, [ids[0], ids[1], ids[4], ids[2]]);
+  await note('Prefers phone calls.');
+  const before = await memory.load();
+  for (const m of [[2, 1], [3, 2, 5], [2], [3, 1, 2]]) {
+    const replay = await correct(m);
+    assert.deepEqual(replay.archive, before.archive);
+    assert.deepEqual(
+      replay.entries.find((entry) => entry.slug === 'updates'),
+      before.entries.find((entry) => entry.slug === 'updates'),
+    );
+  }
+  const last = await correct([3, 4, 5]);
+  assert.deepEqual(
+    last.entries.map((entry) => entry.text),
+    ['Prefers SMS updates.'],
+  );
+  assert.equal(last.archive.at(-1)?.text, 'Prefers phone calls.');
+});
+
+test('a persisted pre-grouping correction still protects a reused path on replay', () => {
+  const path = 'preferences/updates';
+  const quote = 'Use SMS instead of email.';
+  const oldKey = createHash('sha256')
+    .update(JSON.stringify([path, [quote.toLowerCase()]]))
+    .digest('hex');
+  const tree = treeOf(
+    entry({
+      area: 'preferences',
+      slug: 'sms',
+      text: 'Prefers SMS updates.',
+      corrections: [oldKey],
+    }),
+  );
+  tree.entries.push(
+    entry({ area: 'preferences', slug: 'updates', text: 'Prefers weekly summaries.' }),
+  );
+  const fresh = parse(render(tree));
+  const { applied, rejected } = applyOps(
+    fresh,
+    [
+      {
+        op: 'add',
+        area: 'preferences',
+        slug: 'sms',
+        text: 'Prefers SMS updates.',
+        replaces: [path],
+        m: [1, 2],
+        quote: 'Use SMS',
+        sensitive: false,
+      },
+    ],
+    [
+      { id: ids[1], text: quote },
+      { id: ids[2], text: 'Use SMS for updates.' },
+    ],
+    when,
+    'stated',
+  );
+  assert.deepEqual(rejected, []);
+  assert.deepEqual(
+    applied.map((op) => op.operation),
+    ['save'],
+  );
+  assert.deepEqual(fresh.entries[1], tree.entries[1]);
+  assert.deepEqual(fresh.archive, []);
 });
 
 test('an unlinked correction cannot return alongside a newer preference after its path is vacated', async () => {
