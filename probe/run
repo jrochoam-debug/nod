@@ -1,5 +1,3 @@
-server-userns
+update
+slow
 server-container
-server-rootless
-server-kill
-database-mac-intel

@@ -422,7 +422,7 @@ ${docker} rm -f $workspace >/dev/null; ${docker} run -d --name $workspace --labe
     limit: Number(process.env.PROBE_SLOW_LIMIT || 2700),
     reopen: false,
     fault: 'disk limited to 5 MB/s and one CPU while the runtime pack changes',
-    options: async () => {
+    options: async (ctx) => {
       const devices = [
         await sh('df --output=source /probe | tail -1'),
         await sh(`lsblk -no PKNAME $(df --output=source / | tail -1) | head -1`).then(
@@ -447,6 +447,8 @@ ${docker} rm -f $workspace >/dev/null; ${docker} run -d --name $workspace --labe
             `IOWriteBandwidthMax=${device} 5M`,
           ]),
           '--',
+          'env',
+          `HOME=${ctx.home}`,
         ],
       };
     },

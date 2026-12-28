@@ -61,7 +61,7 @@ jobs:
       - name: Install the code under test
         run: |
           for code in subject ${{ matrix.group.old && 'old' }}; do
-            (cd $code && pnpm install --frozen-lockfile --silent && if [ -f desktop/scripts/postgres-binaries.mjs ]; then node desktop/scripts/postgres-binaries.mjs; fi)
+            bash probe/install.sh $code
           done
       - name: Run the faults
         run: node probe/vm.mjs
@@ -92,7 +92,7 @@ jobs:
         with: { package_json_file: subject/package.json }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: '24.21.0', package-manager-cache: false }
-      - run: cd subject && pnpm install --frozen-lockfile --silent && node desktop/scripts/postgres-binaries.mjs
+      - run: bash probe/install.sh subject
       - name: Run the faults
         run: PROBE_WORK=$HOME/probe-work node probe/db.mjs
       - name: Run the repository's own host database tests
@@ -125,7 +125,7 @@ jobs:
         with: { package_json_file: subject/package.json }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: '24.21.0', package-manager-cache: false }
-      - run: cd subject && pnpm install --frozen-lockfile --silent && node desktop/scripts/postgres-binaries.mjs
+      - run: bash probe/install.sh subject
       - name: Fetch the runtime pack
         run: |
           mkdir -p "$HOME/a"

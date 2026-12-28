@@ -32,7 +32,12 @@ class Stack {
     this.dockerEnvironment = docker;
   }
   shell(script, { timeout = 600_000, input } = {}) {
-    const [command, ...args] = [...this.prefix, 'bash', '-c', `cd ${this.directory} && ${script}`];
+    const [command, ...args] = [
+      ...this.prefix,
+      'bash',
+      '-c',
+      `cd ${this.directory} 2>/dev/null; ${script}`,
+    ];
     const child = execute(command, args, {
       timeout,
       maxBuffer: 32 * 1024 * 1024,
@@ -43,14 +48,8 @@ class Stack {
     return child.then(({ stdout }) => stdout.trim());
   }
   unpack(version) {
-    return this.prefix.length
-      ? this.shell(
-          `mkdir -p ${this.directory}; cp -a ${bundles}/${version}/. ${this.directory}/`.replace(
-            /^/,
-            'cd / && ',
-          ),
-        )
-      : sh(`mkdir -p ${this.directory}; cp -a ${bundles}/${version}/. ${this.directory}/`);
+    const script = `mkdir -p ${this.directory}; cp -a ${bundles}/${version}/. ${this.directory}/`;
+    return this.prefix.length ? this.shell(script) : sh(script);
   }
   async install() {
     const started = Date.now();
