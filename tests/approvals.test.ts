@@ -2095,12 +2095,13 @@ test(
               () => ({
                 page: { items: ['Synthetic 😀 title \ud83d', 'kept 👍'] },
                 'label\udc00': 'tail\udc00 and\0end',
+                path: 'C:\\ud83d and \\u0000',
               }),
               'completed',
             ],
             [
               () => {
-                throw new Error('HTTP 502: synthetic \ude00 page \ud83d');
+                throw new Error('HTTP 502: synthetic \ude00 page \ud83d and\0end');
               },
               'uncertain',
             ],
@@ -2121,10 +2122,15 @@ test(
               assert.deepEqual(saved.result, {
                 page: { items: ['Synthetic 😀 title \uFFFD', 'kept 👍'] },
                 'label\uFFFD': 'tail\uFFFD and\uFFFDend',
+                path: 'C:\\ud83d and \\u0000',
               });
-            else assert.equal(saved.result.error, 'HTTP 502: synthetic \uFFFD page \uFFFD');
+            else
+              assert.equal(
+                saved.result.error,
+                'HTTP 502: synthetic \uFFFD page \uFFFD and\uFFFDend',
+              );
             assert.match(resumed?.prompt ?? '', /synthetic \uFFFD|title \uFFFD/);
-            assert.doesNotMatch(resumed!.prompt, /\\ud[89a-f]/i);
+            assert.doesNotMatch(resumed!.prompt, /(?<!\\)\\ud[89a-f]/i);
             assert.equal(await execute(id), undefined);
             assert.equal(calls.length, before + 1);
             await finish(confirmed.turnId, 'succeeded');
@@ -2172,6 +2178,15 @@ test(
           pageText: 'Synthetic page 😀 \uFFFD',
         });
         await finish(turn.turnId);
+        const plain = await begin('Send the synthetic note again.');
+        await approvals.request(plain, 'GMAIL_SEND_EMAIL', email('plain@example.test'), {
+          details: { 'note\udc00': 'kept 👍 and\0end', path: 'C:\\ud83d and \\u0000' },
+        });
+        assert.deepEqual((await proposal(plain.turnId)).details, {
+          'note\uFFFD': 'kept 👍 and\uFFFDend',
+          path: 'C:\\ud83d and \\u0000',
+        });
+        await finish(plain.turnId);
       });
 
       await t.test(
