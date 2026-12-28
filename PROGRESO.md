@@ -34,12 +34,12 @@
   - [x] Bloqueo de ventanas secundarias («JARVIS está abierto en otra ventana» + botón para tomar control).
   - [x] Tarjeta «Esperando por ti» separando aprobaciones (Aprobar/Rechazar), preguntas (habladas y respondibles por voz/texto) y pagos/navegador.
   - [x] Vista pantalla completa dentro de JARVIS para navegador y pagos del Baúl con columna lateral (micrófono, Callar, Volver a JARVIS), protección contra «sí/adelante/apruebo» hablado en pagos (nunca pide CVV por voz) y botón «Empezar de cero».
-- [ ] **Parte 6 — Scripts automáticos para Windows (instalación + accesos directos):**
-  - [ ] `scripts/windows/instalar-jarvis.ps1` (requisitos, validación fuera de OneDrive/Escritorio/Documentos, `NOD_VAULT_KEY`, `pnpm start`, log con llave oculta, `Set-Clipboard`, accesos directos).
-  - [ ] `scripts/windows/iniciar-jarvis.ps1` (arranca Docker Desktop y Nod, pregunta al servidor si JARVIS ya está abierto para enfocar Chrome o abrir app window).
-  - [ ] `scripts/windows/apagar-jarvis.ps1` (detiene Nod y contenedores sin borrar datos).
-  - [ ] `scripts/windows/crear-accesos-directos.ps1` (Escritorio + Menú Inicio, atajo `Ctrl + Alt + J`).
-- [ ] **Parte 7 — Verificación final, documentación y publicación en GitHub:**
-  - [ ] `pnpm run typecheck`, `pnpm run lint`, `pnpm run build`, pruebas unitarias de JARVIS.
-  - [ ] Escribir `CAMBIOS-JARVIS.md`.
-  - [ ] Publicar rama `jarvis` en GitHub (`jrochoam-debug`) y entregar resumen final.
+- [x] **Parte 6 — Scripts automáticos para Windows (instalación + accesos directos):**
+  - [x] `scripts/windows/instalar-jarvis.ps1` (requisitos, validación fuera de OneDrive/Escritorio/Documentos, `NOD_VAULT_KEY`, `pnpm start`, log con llave oculta, `Set-Clipboard`, accesos directos).
+  - [x] `scripts/windows/iniciar-jarvis.ps1` (arranca Docker Desktop y Nod, pregunta al servidor si JARVIS ya está abierto para enfocar Chrome o abrir app window).
+  - [x] `scripts/windows/apagar-jarvis.ps1` (detiene Nod y contenedores sin borrar datos).
+  - [x] `scripts/windows/crear-accesos-directos.ps1` (Escritorio + Menú Inicio, atajo `Ctrl + Alt + J`).
+- [x] **Parte 7 — Verificación final, documentación y publicación en GitHub:**
+  - [x] `pnpm run check` (`check:apps`, `typecheck`, `lint`, `format:check`), `pnpm run build` y `tests/jarvis.test.ts` (10/10 aprobadas).
+  - [x] Escribir `CAMBIOS-JARVIS.md`.
+  - [x] Publicar rama `jarvis` en GitHub: `https://github.com/jrochoam-debug/nod` (rama `jarvis`).

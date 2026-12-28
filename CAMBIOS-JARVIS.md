@@ -1,0 +1,75 @@
+# CAMBIOS-JARVIS.md
+
+Registro completo de los cambios realizados en la rama `jarvis` sobre `n8n-io/nod`. Cada arreglo o ajuste posterior se anotará al final de este archivo.
+
+---
+
+## 1. Utilidades compartidas y canal JARVIS
+
+- **`src/shared/jarvis.ts`** _(nuevo)_:
+  - Tipos `JarvisCoreState`, `JarvisSpeechEngine`, `JarvisWindowState`, `JarvisUsageToday`.
+  - Helpers de canal `isWebChannel` / `isJarvisChannel` (`web:jarvis`).
+  - Extracción del primer párrafo (`extractFirstParagraph`), recorte limpio a 300 caracteres (`truncateSpokenSummary`), detección de primera frase lista durante streaming (`extractFirstReadySentence`).
+  - Deduplicación de palabras repetidas consecutivas (`dedupeTranscriptWords`), comandos hablados «espera» / «un momento» / «envíalo» (`parseVoiceCommands`), detección de frases incompletas en español (`isIncompleteSpanishUtterance`), protección contra confirmaciones habladas durante pagos (`isPaymentVoiceConfirmation`) y resolución de idioma forzado por voz (`languageCodeForVoice`).
+- **`src/shared/app-pages.json`**:
+  - Registro de la ruta `/jarvis` como `"JARVIS"`.
+
+## 2. Backend JARVIS, voz local y tiempos límite
+
+- **`src/server/jarvis.ts`** _(nuevo)_:
+  - Coordinador de ventana única en el servidor (`createJarvisWindowCoordinator`) con endpoints `/api/jarvis/window`, `/api/jarvis/window/claim`, `/api/jarvis/window/heartbeat`, `/api/jarvis/window/release` y verificación segura de estado para el lanzador (`/api/jarvis/launcher-status`).
+  - Endpoint `/api/jarvis/usage-today` con uso real del día y cálculo equivalente a precios de API (`planUsd`, `usingPlan`) cuando el costo real es `$0` en planes como ChatGPT.
+  - Endpoint `/api/jarvis/speak` para síntesis inmediata por frase (usando voz elegida o `local:em_alex` por defecto).
+  - Endpoint `/api/jarvis/transcribe` para transcripción directa con Whisper local e idioma forzado.
+- **`src/providers/local-speech/models.ts`**, **`src/providers/local-speech/index.ts`**, **`src/providers/local-speech/worker.ts`**, **`src/ports/speech.ts`**, **`src/server/speech.ts`**, **`src/server/speech-router.ts`**:
+  - Actualización de Whisper local a **`onnx-community/whisper-small`** (`q8`) con hashes SHA-256 verificados.
+  - Soporte de idioma forzado (`language`) derivado automáticamente de la voz seleccionada para no adivinar idioma.
+- **`src/server/events.ts`**, **`src/server/app.ts`**, **`src/server/audio-messages.ts`**, **`src/server/access.ts`**:
+  - Habilitación de la ruta `/jarvis` y del estado de lanzador en `access.ts`.
+  - Propagación de `channel: 'web:jarvis'` en `/api/messages` y `/api/messages/audio`, streaming de deltas y difusión SSE de `jarvis_window`.
+- **`src/ports/agent.ts`**, **`src/runtime/prompt.ts`**, **`src/server/thread.ts`**, **`src/server/composition.ts`**:
+  - Instrucciones para responder siempre en español desde JARVIS con un primer párrafo resumen hablado de máximo 300 caracteres.
+  - Reescritura automática del resumen hablado si supera 300 caracteres (`summarizeSpoken`) y adjunción del audio directamente al **mismo mensaje** del asistente (un solo mensaje con audio arriba y texto debajo).
+  - Suma de mensajes dictados/enviados mientras Nod trabaja a la tarea en curso (`web` ↔ `web:jarvis`).
+  - Registro de `registerJarvisRoutes` en `composition.ts`.
+- **`src/server/memory-learning.ts`** y **`src/server/composition.ts`**:
+  - Límite máximo de **15 segundos** al guardar notas de memoria (`memory_learn`), ejecutándose en segundo plano en turnos de JARVIS para no frenar la respuesta.
+- **`src/server/trust.ts`**:
+  - Límite máximo de **15 segundos** en la revisión de permisos (`trust.check`); si vence, la acción nunca se aprueba ni ejecuta automáticamente y queda pendiente de aprobación del usuario.
+- **`src/server/integrations.ts`** y **`public/connected.html`**:
+  - Redirección de OAuth desde chat/JARVIS a `/connected.html` con cierre automático de la pestaña al terminar sin abrir otra copia de Nod.
+
+## 3. Interfaz de voz JARVIS (`/jarvis`) y ajustes
+
+- **`src/web/lib/navigation.ts`**, **`src/web/components/bots.tsx`**, **`src/web/components/page-title.tsx`**, **`src/web/workspace.tsx`**, **`src/web/hooks/use-app-state.ts`**, **`src/web/lib/ui-preferences.ts`**:
+  - Entrada «JARVIS» al final de la barra lateral principal (fuera de Settings) con ruta `/jarvis` y propagación del evento SSE `jarvis_window`.
+- **`src/web/components/message/index.tsx`**:
+  - En mensajes del asistente con audio y texto, el reproductor de audio se muestra arriba y el texto debajo en un solo mensaje; el chat normal sin audio no cambia.
+- **`src/web/components/message/setup-link.tsx`**:
+  - Escucha de `BroadcastChannel('nod.apps')` para reflejar de inmediato la conexión al cerrarse la pestaña OAuth.
+- **`src/web/components/voice-settings.tsx`**:
+  - Opción `On this computer` (Whisper small q8 local) junto a `Chrome (es-CO)` en **Settings → Voice & audio**.
+- **`src/web/pages/jarvis/jarvis-core.tsx`** _(nuevo)_:
+  - Núcleo de energía WebGL en GPU con 4 estados (en espera gris, escuchando azul suave, pensando ámbar, hablando azul que late con la voz), arranque animado corto, menor tasa de cuadros en reposo, pausa automática en pestaña oculta, control de pausa, respeto a `prefers-reduced-motion`, aro de cuenta regresiva de silencio y arrastre de archivos al núcleo.
+- **`src/web/pages/jarvis/use-jarvis-voice.ts`** _(nuevo)_:
+  - Reconocimiento en español (`es-CO`) en vivo con Chrome por defecto y respaldo/opción Whisper local (`On this computer`), deduplicación de resultados finales y palabras repetidas, autoenvío tras silencio configurable (2–10 s, extensión en frases incompletas), comandos «espera»/«un momento»/«envíalo», modo dictado, envío al cerrar micrófono solo si hubo voz, reproducción TTS desde la primera frase con texto sincronizado bajo el núcleo, pausa automática del micrófono al hablar y «Callar» sin detener la tarea.
+- **`src/web/pages/jarvis/use-jarvis-window.ts`** _(nuevo)_:
+  - Sincronización de ventana única contra el servidor; las ventanas secundarias silencian micrófono y voz y muestran «JARVIS está abierto en otra ventana» con botón «Usar JARVIS aquí».
+- **`src/web/pages/jarvis/jarvis-cards.tsx`** _(nuevo)_:
+  - Tarjetas con datos reales de Nod y estados vacíos en español: _Hora y fecha_, _En curso_, _Esperando por ti_ (aprobaciones inline, preguntas y pagos/navegador), _Programadas_, _Uso de hoy_ (con equivalente API en planes), _Apps conectadas_ y _Conversación_ (`SOLICITUD` / `JARVIS`).
+- **`src/web/pages/jarvis/index.tsx`** y **`src/web/pages/jarvis/jarvis.css`** _(nuevos)_:
+  - Pantalla completa sin scroll en 3 columnas responsivas (ventana angosta oculta tarjetas), líneas de energía hacia el núcleo con pulsos y barrido de luz, franja de estado (modelo, voz, motor de escucha y tiempo de la última respuesta), vista pantalla completa interna para Navegador y Pagos del Baúl con columna lateral de voz, bloqueo de confirmaciones habladas en pagos (nunca pide CVV por voz) y botón «Empezar de cero».
+
+## 4. Automatización para Windows y pruebas
+
+- **`scripts/windows/instalar-jarvis.ps1`** _(nuevo)_: valida carpeta segura (fuera de Escritorio/Documentos/OneDrive/Dropbox/iCloud), verifica Node.js 24.21+, Git, pnpm 10.34.5 (`corepack enable`), Docker Desktop con Compose v2 y Buildx (sin tocar memoria de Docker), genera `NOD_VAULT_KEY` en `.env`, guarda `.local/logs/nod-server.log` con `#access=` oculto, copia el enlace de acceso con `Set-Clipboard` y crea accesos directos.
+- **`scripts/windows/iniciar-jarvis.ps1`** _(nuevo)_: abre Docker Desktop si está cerrado, arranca Nod en segundo plano, consulta al servidor si ya hay un JARVIS abierto para traer Chrome al frente o abre `http://localhost:4310/jarvis` en ventana de app de Chrome.
+- **`scripts/windows/apagar-jarvis.ps1`** _(nuevo)_: detiene Nod y los contenedores Docker (`docker compose stop`) sin borrar datos.
+- **`scripts/windows/crear-accesos-directos.ps1`** _(nuevo)_: crea los accesos directos «JARVIS» (`Ctrl + Alt + J`) y «Apagar JARVIS» en el Escritorio y Menú Inicio.
+- **`tests/jarvis.test.ts`** _(nuevo)_: pruebas unitarias de helpers de voz/resumen, coordinador de ventana única y manifiesto `whisper-small` q8.
+
+---
+
+## Arreglos posteriores
+
+_(Anotar aquí cada ajuste que hagamos después de la instalación inicial.)_
