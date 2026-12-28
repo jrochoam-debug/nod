@@ -77,6 +77,18 @@ On a Mac or Linux, Nod can find an old private computer after a reinstall. If th
 
 If Nod still needs to move your saved data, setup stops. Keep the old disk and [report a bug](#report-a-bug-with-a-diagnostic-report).
 
+### The settings file for the private computer is damaged
+
+If the settings file is empty, cut off or missing a value, Nod rebuilds it from the private computer on your device and starts normally. It keeps the damaged file next to the new one as `state.json.damaged-` followed by the date and time. Nod never deletes, replaces or detaches the private computer's disk to do this.
+
+Setup stops without changing anything when Nod can't be sure which computer is yours:
+
+- On a Mac or Linux, more than one private computer is on the device and the file doesn't say which one belongs to this profile.
+- On Windows, WSL doesn't list Nod's private computer as ready.
+- Nod still needs to move your saved data out of the private computer, and the file has lost the password it needs.
+
+If setup stops, or Nod says it could not read the file, the message names the reason, such as a permission problem. Keep the private computer and [report a bug](#report-a-bug-with-a-diagnostic-report).
+
 ### Nod's private computer did not finish booting
 
 If Lima reports that the private computer is in the `Broken` state, Nod stops it and checks that it has stopped. Nod then starts it with the same disk.
