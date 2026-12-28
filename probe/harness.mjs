@@ -226,6 +226,9 @@ export async function attempt(fault, label, options) {
   await writeFile(path, JSON.stringify({ mode: 'runtime', engine, app, pack, out, ...config }));
   const node = process.execPath;
   const script = join(here, 'attempt.mjs');
+  const freeGB = {};
+  for (const drive of ['C:', 'D:'])
+    freeGB[drive] = Math.round((await freeBytes(`${drive}\\`)) / 1024 ** 3);
   const child = limited
     ? spawn('runas.exe', ['/trustlevel:0x20000', `"${node}" "${script}" "${path}"`], {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -297,7 +300,6 @@ export async function attempt(fault, label, options) {
       `The attempt broke: ${seen.find(({ kind }) => kind === 'harness-error').message}`,
     );
   const result = outcome ?? (ready ? 'ready' : 'error');
-  const first = seen.find(({ kind }) => kind === 'started').at;
   const value = {
     fault,
     attempt: label,
@@ -328,7 +330,7 @@ export async function attempt(fault, label, options) {
       closeError: seen.find(({ kind }) => kind === 'close-error').message,
     }),
     ...(outcome === 'crashed' && { output: output.slice(-800) }),
-    ...(first === undefined && {}),
+    freeGB,
   };
   log(JSON.stringify(value));
   await appendFile(join(reports, 'attempts.jsonl'), `${JSON.stringify(value)}\n`);

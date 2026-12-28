@@ -31,7 +31,7 @@ import {
 import { both, main, startDocker, zeroed } from './faults.mjs';
 
 const GB = 1024 ** 3;
-const profile = (name) => join(process.env.APPDATA, 'nod-probe\\profiles', name);
+const profile = (name) => join('D:\\probe\\profiles', name);
 const reached =
   (pattern, wait = 500, after) =>
   (seen) => {

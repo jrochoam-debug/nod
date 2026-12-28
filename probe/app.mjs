@@ -294,12 +294,15 @@ apps['app-k4'] = [
       return [
         lost ? 'data-lost' : good && ok ? 'repaired' : 'stuck',
         [
-          ...notes,
+          ...notes.slice(0, 2),
+          notes.length > 2 && `${notes.length - 2} more messages, the last one: ${notes.at(-1)}`,
           good
             ? `both worked ${good} s after the shutdown`
             : 'never worked again without restarting Nod',
           `log after the shutdown: ${again.join(' | ') || 'nothing'}`,
-        ].join('; '),
+        ]
+          .filter(Boolean)
+          .join('; '),
         [summary(launched), value],
       ];
     },
