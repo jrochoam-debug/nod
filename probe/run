@@ -1,6 +1,12 @@
-clean
-database-linux
-database-mac
 mac-no-virtualization
-mac-intel-trial
 server-clean
+server-update-1
+server-update-2
+server-userns
+server-container
+server-rootless
+server-restart-28
+server-restart-29
+server-settings
+server-disk
+server-docker24

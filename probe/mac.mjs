@@ -68,7 +68,7 @@ async function open(label, { limit = 900_000, again = true } = {}) {
 await mkdir(home, { recursive: true });
 log({
   virtualization: await sh(
-    'sysctl -n kern.hv_support; sw_vers -productVersion; sysctl -n machdep.cpu.brand_string; df -h / | tail -1',
+    '(sysctl kern.hv_support hw.model machdep.cpu.brand_string 2>&1 || true); sw_vers -productVersion; df -h / | tail -1',
   ),
 });
 const first = await open('first');

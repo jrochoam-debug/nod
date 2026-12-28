@@ -92,9 +92,11 @@ class Stack {
     return JSON.parse(output.split('\n').findLast((line) => line.startsWith('{')));
   }
   async mark() {
-    const created = await this.api('/api/bots', { body: { name: 'Synthetic' } });
-    await this.inside(`
+    const owner = JSON.parse((await this.api('/api/session')).body).user.id;
+    return this.inside(`
       import { mkdir, writeFile } from 'node:fs/promises';
+      import { createBots } from './src/server/bots.ts';
+      import { transaction } from './src/server/transaction.ts';
       import { createDockerWorkspace } from './src/providers/docker/index.ts';
       import { pool } from './src/server/db.ts';
       const root = process.env.NOD_DATA_ROOT;
@@ -105,9 +107,10 @@ class Stack {
       await pool.query("CREATE TABLE IF NOT EXISTS probe_marker (value text)");
       await pool.query("INSERT INTO probe_marker VALUES ('synthetic')");
       await writeFile(root + '/probe-marker', 'synthetic');
+      const bots = createBots({ pool, ownerId: '${owner}', nodModel: () => ({ provider: 'openai', model: 'synthetic' }) });
+      result.bot = await transaction((client) => bots.create(client, { name: 'Synthetic' }), pool);
       console.log(JSON.stringify(result));
       process.exit(0);`);
-    return { bot: created.status, body: tail(created.body, 200) };
   }
   async probe({ page = true } = {}) {
     const result = {};
