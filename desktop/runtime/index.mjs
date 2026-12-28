@@ -30,6 +30,7 @@ import {
   availablePort,
   execute,
   findRuntimeAssets,
+  keepDamagedFile,
   openRuntimeAssets,
   removeUnusedRuntimes,
 } from './assets.mjs';
@@ -630,14 +631,7 @@ async function prepareComputerState(root, pendingMove) {
           JSON.parse(text)?.portForwards?.find((item) => item?.guestPort === 54329)?.hostPort,
       )
       .catch(() => undefined);
-    await writeFile(
-      join(
-        root,
-        `desktop-runtime/state.json.damaged-${new Date().toISOString().replaceAll(':', '-')}`,
-      ),
-      damaged,
-      { mode: 0o600, flag: 'wx', flush: true },
-    );
+    await keepDamagedFile(join(root, 'desktop-runtime/state.json'), damaged);
     return {
       ...state,
       port: state.port ?? (validPort(configured) ? configured : await availablePort()),

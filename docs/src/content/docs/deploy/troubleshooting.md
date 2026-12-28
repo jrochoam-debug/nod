@@ -79,12 +79,12 @@ If Nod still needs to move your saved data, setup stops. Keep the old disk and [
 
 ### The settings file for the private computer is damaged
 
-If the settings file is empty, cut off or missing a value, Nod rebuilds it from the private computer on your device and starts normally. It keeps the damaged file next to the new one as `state.json.damaged-` followed by the date and time. Nod never deletes, replaces or detaches the private computer's disk to do this.
+If the settings file is empty, cut off or missing a value, Nod rebuilds it from the private computer on your device and starts normally. It keeps one copy of the damaged file next to the new one as `state.json.damaged-` followed by the date and time. Nod never deletes, replaces or detaches the private computer's disk to do this.
 
 Setup stops without changing anything when Nod can't be sure which computer is yours:
 
 - On a Mac or Linux, more than one private computer is on the device and the file doesn't say which one belongs to this profile.
-- On Windows, WSL doesn't list Nod's private computer as ready.
+- On Windows, WSL doesn't list Nod's private computer as ready, or doesn't name exactly one disk for it.
 - Nod still needs to move your saved data out of the private computer, and the file has lost the password it needs.
 
 If setup stops, or Nod says it could not read the file, the message names the reason, such as a permission problem. Keep the private computer and [report a bug](#report-a-bug-with-a-diagnostic-report).

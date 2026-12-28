@@ -17,7 +17,7 @@ import {
 } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -1058,4 +1058,16 @@ export async function availablePort() {
   const port = server.address().port;
   await new Promise((resolveClose) => server.close(resolveClose));
   return port;
+}
+
+export async function keepDamagedFile(path, text) {
+  const folder = dirname(path);
+  const prefix = `${basename(path)}.damaged-`;
+  for (const name of await readdir(folder))
+    if (name.startsWith(prefix) && (await readFile(join(folder, name), 'utf8')) === text) return;
+  await writeFile(`${path}.damaged-${new Date().toISOString().replaceAll(':', '-')}`, text, {
+    mode: 0o600,
+    flag: 'wx',
+    flush: true,
+  });
 }

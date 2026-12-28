@@ -3565,6 +3565,7 @@ async function macRuntimePrepare(home, assets, overrides = {}) {
   } = await import('../runtime/index.mjs');
   const { guestConfiguration, guestSwap, protectGuest, restartFailedEngine } =
     await import('../runtime/guest-config.mjs');
+  const { keepDamagedFile } = await import('../runtime/assets.mjs');
   const source = await readFile(new URL('../runtime/index.mjs', import.meta.url), 'utf8');
   return runInNewContext(
     `${source.slice(source.indexOf('async function prepare('), source.indexOf('export async function preloadRuntimeImages('))}; prepare`,
@@ -3602,6 +3603,7 @@ async function macRuntimePrepare(home, assets, overrides = {}) {
       stageGuestImage,
       guestDiskIsEmpty,
       fileHash: assetHash,
+      keepDamagedFile,
       execute,
       waitFor,
       openRuntimeAssets: async () => ({
@@ -4321,6 +4323,13 @@ test('a damaged computer configuration is rebuilt from the computer on disk with
     },
     { name: 'unreadable file', unreadable: true, error: /could not read .*\(EISDIR\)/ },
     {
+      name: 'file without permission',
+      content: () => '',
+      locked: true,
+      error: /could not read .*\(EACCES\)/,
+    },
+    { name: 'computer never created', content: () => '', absent: true },
+    {
       name: 'another computer',
       content: (limaHome) =>
         JSON.stringify({ version: 1, limaHome: `${limaHome}0`, port: 54329, password }),
@@ -4329,7 +4338,7 @@ test('a damaged computer configuration is rebuilt from the computer on disk with
     { name: 'another computer home', content: () => '', other: true, error: /can’t tell/ },
     { name: 'pending move', content: () => '', pendingMove: true, error: /move out/ },
   ]) {
-    await t.test(scenario.name, async () => {
+    await t.test(scenario.name, { skip: scenario.locked && process.getuid?.() === 0 }, async () => {
       const root = await mkdtemp(join(tmpdir(), 'nod-guest-damaged-state-'));
       t.after(() => rm(root, { recursive: true, force: true }));
       const assets = join(root, 'assets');
@@ -4338,10 +4347,10 @@ test('a damaged computer configuration is rebuilt from the computer on disk with
       const statePath = join(controlRoot, 'state.json');
       const identity = createHash('sha256').update(dataRoot).digest('hex').slice(0, 12);
       const limaHome = join(root, '.nod-desktop', identity);
-      await mkdir(join(limaHome, 'nod'), { recursive: true });
       await mkdir(join(assets, 'lima/bin'), { recursive: true });
       await mkdir(controlRoot, { recursive: true });
-      if (scenario.other) await mkdir(join(root, '.nod-desktop', '0'.repeat(12)));
+      if (scenario.other)
+        await mkdir(join(root, '.nod-desktop', '0'.repeat(12)), { recursive: true });
       await writeFile(join(assets, 'lima/bin/limactl'), 'Synthetic Lima executable');
       await writeFile(
         join(assets, 'manifest.json'),
@@ -4353,18 +4362,21 @@ test('a damaged computer configuration is rebuilt from the computer on disk with
           images: [],
         }),
       );
-      await writeFile(
-        join(limaHome, 'nod/lima.yaml'),
-        JSON.stringify({
-          mounts: [{ location: assets, mountPoint: '/opt/nod-assets', writable: false }],
-          portForwards: [{ guestIP: '127.0.0.1', guestPort: 54329, hostPort: 54400 }],
-        }),
-      );
       const disk = join(limaHome, 'nod/disk');
-      await writeFile(disk, 'Synthetic owner data');
+      if (!scenario.absent) {
+        await mkdir(join(limaHome, 'nod'), { recursive: true });
+        await writeFile(
+          join(limaHome, 'nod/lima.yaml'),
+          JSON.stringify({
+            mounts: [{ location: assets, mountPoint: '/opt/nod-assets', writable: false }],
+            portForwards: [{ guestIP: '127.0.0.1', guestPort: 54329, hostPort: 54400 }],
+          }),
+        );
+        await writeFile(disk, 'Synthetic owner data');
+      }
       const original = scenario.unreadable ? undefined : scenario.content(limaHome);
       if (scenario.unreadable) await mkdir(statePath);
-      else await writeFile(statePath, original);
+      else await writeFile(statePath, original, { mode: scenario.locked ? 0 : 0o600 });
       const calls = [];
       const prepare = await macRuntimePrepare(root, assets, {
         totalmem: () => 16 * 1024 ** 3,
@@ -4374,20 +4386,23 @@ test('a damaged computer configuration is rebuilt from the computer on disk with
         },
         finishRuntime: async () => 'ready',
       });
-      const attempt = prepare(
-        {
-          dataRoot,
-          resourcesPath: root,
-          preserveRuntimeCache: true,
-          database: { pendingMove: scenario.pendingMove ?? false },
-        },
-        () => {},
-      );
+      const start = () =>
+        prepare(
+          {
+            dataRoot,
+            resourcesPath: root,
+            preserveRuntimeCache: true,
+            database: { pendingMove: scenario.pendingMove ?? false },
+          },
+          () => {},
+        );
+      const attempt = start();
       const kept = async () =>
         (await readdir(controlRoot)).filter((name) => name.startsWith('state.json.damaged-'));
       if (scenario.error) {
         await assert.rejects(attempt, scenario.error);
-        if (!scenario.unreadable) assert.equal(await readFile(statePath, 'utf8'), original);
+        if (!scenario.unreadable && !scenario.locked)
+          assert.equal(await readFile(statePath, 'utf8'), original);
         assert.deepEqual(await kept(), []);
       } else {
         assert.equal(await attempt, 'ready');
@@ -4401,12 +4416,17 @@ test('a damaged computer configuration is rebuilt from the computer on disk with
           assert.equal(saved.password, password);
           assert.deepEqual(await kept(), []);
         } else {
-          assert.equal(saved.port, scenario.port ?? 54400);
+          if (scenario.absent) assert.ok(saved.port >= 1 && saved.port <= 65535);
+          else assert.equal(saved.port, scenario.port ?? 54400);
           const [copy] = await kept();
           assert.equal(await readFile(join(controlRoot, copy), 'utf8'), original);
           assert.equal((await stat(join(controlRoot, copy))).mode & 0o777, 0o600);
+          await writeFile(statePath, original);
+          assert.equal(await start(), 'ready');
+          assert.deepEqual(await kept(), [copy]);
         }
       }
+      if (scenario.absent) return;
       assert.equal(await readFile(disk, 'utf8'), 'Synthetic owner data');
       assert.equal(calls.includes('delete'), false);
       assert.equal(calls.includes('create'), false);
@@ -5445,7 +5465,14 @@ test(
     await mkdir(join(resources, 'windows-runtime', 'bin'), { recursive: true });
     await writeFile(
       join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      '#!/bin/sh\nexit 0\n',
+      `#!${process.execPath}
+const { readFileSync } = require('node:fs');
+const distribution = process.env.NOD_DISTRIBUTION;
+if (distribution) {
+  const { locations = {} } = JSON.parse(readFileSync(${JSON.stringify(statePath)}, 'utf8'));
+  process.stdout.write(JSON.stringify(distribution in locations ? [locations[distribution]] : []));
+}
+`,
       { mode: 0o755 },
     );
     await writeFile(
@@ -5464,7 +5491,10 @@ if (args[0] === '--list' && state.offline) {
 }
 else if (args[0] === '--list')
   process.stdout.write(Buffer.from('\\uFEFF' + (args.includes('--all') ? state.registered : state.ready).join('\\r\\n') + '\\r\\n', 'utf16le'));
-if (args[0] === '--unregister') state.registered = state.ready = [];
+if (args[0] === '--unregister') {
+  state.registered = state.ready = [];
+  state.locations = {};
+}
 if (args[0] === '--import') {
   if (state.broken) {
     writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic incomplete disk');
@@ -5475,6 +5505,7 @@ if (args[0] === '--import') {
     code = 1;
   } else {
     state.registered = state.ready = [args[1]];
+    state.locations = { [args[1]]: args[2] };
     state.imported = args[2];
     state.importSource = args[3];
     if (state.blockCleanup) {
@@ -5489,6 +5520,7 @@ if (args[0] === '--import') {
 if (args[0] === '--import-in-place') {
   if (existsSync(args[2])) {
     state.registered = state.ready = [args[1]];
+    state.locations = { [args[1]]: require('node:path').dirname(args[2]) };
     state.attached = args[2];
   } else {
     process.stdout.write(Buffer.from('Synthetic missing disk.\\r\\nError code: Wsl/Service/RegisterDistro/ERROR_FILE_NOT_FOUND\\r\\n', 'utf16le'));
@@ -5700,6 +5732,10 @@ process.exit(code);
     const { initializing, ...legacy } = JSON.parse(original);
     const replaced = [`--unregister ${distribution}`, `--import ${distribution}`];
     const roomy = async () => ({ bavail: 64 * space, bsize: 1, dev: 1 });
+    const split = async (path) =>
+      path === computer
+        ? { bavail: 64 * space, bsize: 1, dev: 2 }
+        : { bavail: space + archive.length, bsize: 1, dev: 1 };
     for (const scenario of [
       { name: 'missing configuration', expected: replaced },
       { name: 'unreadable configuration', bytes: '{', damaged: true },
@@ -5714,19 +5750,33 @@ process.exit(code);
         name: 'invalid version',
         value: { ...JSON.parse(original), version: 2 },
         damaged: true,
-        path: computer,
       },
       {
         name: 'invalid password',
         value: { ...JSON.parse(original), password: 'invalid' },
         damaged: true,
-        path: computer,
       },
       {
         name: 'invalid marker',
         value: { ...JSON.parse(original), initializing: 'false' },
         damaged: true,
-        path: computer,
+      },
+      {
+        name: 'damaged configuration naming another disk',
+        value: { ...JSON.parse(original), computerPath: join(elsewhere, 'missing'), version: 2 },
+        damaged: true,
+      },
+      {
+        name: 'damaged configuration when WSL names no disk',
+        bytes: '{',
+        locations: {},
+        refused: /one disk/,
+      },
+      {
+        name: 'damaged configuration when WSL names a missing disk',
+        bytes: '',
+        locations: { [distribution]: join(elsewhere, 'missing') },
+        refused: /one disk/,
       },
       {
         name: 'damaged configuration for a computer that is not ready',
@@ -5789,6 +5839,7 @@ process.exit(code);
       await wsl({
         ready: scenario.hidden ? [] : [distribution],
         registered: scenario.absent ? [] : [distribution],
+        locations: scenario.locations ?? { [distribution]: computer },
       });
       const kept = async () =>
         (await readdir(dirname(configPath))).filter((name) =>
@@ -5798,7 +5849,7 @@ process.exit(code);
         await assert.rejects(prepare(undefined, roomy, scenario.pendingMove), scenario.refused);
       else
         await assert.rejects(
-          prepare(undefined, roomy),
+          prepare(undefined, scenario.damaged ? split : roomy),
           { step: scenario.damaged ? 'update' : 'start', exitCode: 7 },
           scenario.name,
         );
@@ -5814,7 +5865,7 @@ process.exit(code);
         const repaired = await saved();
         assert.equal(repaired.initializing, false, scenario.name);
         if (scenario.damaged) {
-          assert.equal(repaired.computerPath, scenario.path, scenario.name);
+          assert.equal(repaired.computerPath, computer, scenario.name);
           assert.equal(repaired.distribution, distribution, scenario.name);
           assert.match(repaired.password, /^[a-f0-9]{64}$/, scenario.name);
           const [copy] = await kept();
@@ -5826,6 +5877,12 @@ process.exit(code);
       }
       assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
       await writeFile(configPath, original);
+    }
+    if (process.getuid?.() !== 0) {
+      await chmod(configPath, 0);
+      await assert.rejects(prepare(undefined, roomy), /could not read .*\(EACCES\)/);
+      await chmod(configPath, 0o600);
+      assert.equal(await readFile(configPath, 'utf8'), original);
     }
     await writeFile(configPath, '{');
     await wsl({ ready: [distribution], registered: [distribution] });
@@ -6910,6 +6967,12 @@ test(
       removeProfile({ dataRoot: profiles[1], resourcesPath: root }),
       /identity changed/,
     );
+    await writeFile(secondState, '');
+    await assert.rejects(
+      removeProfile({ dataRoot: profiles[1], resourcesPath: root }),
+      /can’t tell/,
+    );
+    assert.equal(await readFile(join(computer(profiles[1]), 'nod/lima.yaml'), 'utf8'), '{}');
     await writeFile(secondState, state(profiles[1]));
     await removeProfile({ dataRoot: profiles[1], resourcesPath: root });
     await assert.rejects(stat(computer(profiles[1])), { code: 'ENOENT' });

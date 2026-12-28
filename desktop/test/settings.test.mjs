@@ -1988,6 +1988,10 @@ test('a computer that never finishes booting is replaced only after confirmation
     );
   try {
     await mkdir(dirname(statePath), { recursive: true });
+    const damaged = JSON.stringify({ version: 1, limaHome });
+    await writeFile(statePath, damaged);
+    await assert.rejects(replaceComputer({ dataRoot: f.profileRoot }), /must rebuild/);
+    assert.equal(await readFile(statePath, 'utf8'), damaged);
     await writeFile(statePath, JSON.stringify(saved));
     await f.launch();
     await f.prepare();

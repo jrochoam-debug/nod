@@ -19,7 +19,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
-import { assetHash, execute, resumableDownload } from './assets.mjs';
+import { assetHash, execute, keepDamagedFile, resumableDownload } from './assets.mjs';
 import { startupWslCode } from '../../src/shared/startup-feedback-facts.mjs';
 
 const holders = new Map();
@@ -103,6 +103,46 @@ async function readComputerState(path, distribution) {
     ...(computerPath && { computerPath }),
     damaged: text,
   };
+}
+
+async function registeredComputerPath(distribution, env, signal) {
+  let paths;
+  try {
+    paths = JSON.parse(
+      await execute(
+        join(env.SYSTEMROOT, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ConvertTo-Json -Compress -InputObject @(Get-ChildItem -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss' | Get-ItemProperty | Where-Object { $_.DistributionName -eq $env:NOD_DISTRIBUTION } | ForEach-Object { [string]$_.BasePath })",
+        ],
+        { env: { ...env, NOD_DISTRIBUTION: distribution }, signal, timeout: 60_000 },
+      ),
+    );
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw new Error(
+      `The Nod local computer configuration is damaged, and Nod could not read where WSL keeps its private computer, so Nod stopped without changing it. ${error.message}`,
+      { cause: error },
+    );
+  }
+  const path =
+    Array.isArray(paths) && paths.length === 1 && typeof paths[0] === 'string'
+      ? paths[0].replace(/^\\\\\?\\/, '')
+      : undefined;
+  if (
+    !path ||
+    !isAbsolute(path) ||
+    !(await stat(join(path, 'ext4.vhdx')).then(
+      (file) => file.isFile(),
+      () => false,
+    ))
+  )
+    throw new Error(
+      'The Nod local computer configuration is damaged, and WSL does not name one disk for Nod’s private computer, so Nod stopped without changing it.',
+    );
+  return path;
 }
 
 async function removeStaging(saved, distribution) {
@@ -414,16 +454,13 @@ async function prepareWindows(options, onComputerStart, progress) {
       throw new Error(
         'The Nod local computer configuration is damaged, and Nod can’t rebuild it while your saved data still needs to move out of the private computer.',
       );
-    await writeFile(
-      `${configPath}.damaged-${new Date().toISOString().replaceAll(':', '-')}`,
-      saved.damaged,
-      { mode: 0o600, flag: 'wx', flush: true },
-    );
+    const computerPath = await registeredComputerPath(distribution, hostEnvironment, signal);
+    await keepDamagedFile(configPath, saved.damaged);
     saved = {
       version: 1,
       distribution,
       password: saved.password ?? randomBytes(32).toString('hex'),
-      computerPath: saved.computerPath,
+      computerPath,
       initializing: false,
     };
   }
