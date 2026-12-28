@@ -28,10 +28,11 @@ import { flows } from './flows.mjs';
 const groups = { ...standard, ...flows, ...apps };
 
 mkdirSync(root, { recursive: true });
-const group = process.argv[2];
+const [group, part] = process.argv[2].split('+');
 const only = (process.env.PROBE_ONLY || '').split(/[\s,]+/).filter(Boolean);
 const faults = groups[group]?.filter(
-  ({ id }) => !only.length || only.some((name) => id.startsWith(name)),
+  ({ id }) =>
+    (!only.length || only.some((name) => id.startsWith(name))) && (!part || id.startsWith(part)),
 );
 if (!faults?.length) throw new Error(`Unknown group ${group}.`);
 

@@ -421,7 +421,7 @@ async function oldComputer() {
     if (hashes[0] === hashes[1]) throw new Error('Both releases have the same guest pack.');
   } else await restore(old);
 }
-const filler = join(root, 'update-filler.bin');
+const filler = 'D:\\probe\\update-filler.bin';
 const update = (id, title, { interrupt, fault, heal, named }) => ({
   id,
   title,
