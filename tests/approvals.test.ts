@@ -2094,7 +2094,7 @@ test(
             [
               () => ({
                 page: { items: ['Synthetic 😀 title \ud83d', 'kept 👍'] },
-                ['label\udc00']: 'tail\udc00 and\0end',
+                'label\udc00': 'tail\udc00 and\0end',
               }),
               'completed',
             ],
@@ -2120,7 +2120,7 @@ test(
             if (status === 'completed')
               assert.deepEqual(saved.result, {
                 page: { items: ['Synthetic 😀 title \uFFFD', 'kept 👍'] },
-                ['label\uFFFD']: 'tail\uFFFD and\uFFFDend',
+                'label\uFFFD': 'tail\uFFFD and\uFFFDend',
               });
             else assert.equal(saved.result.error, 'HTTP 502: synthetic \uFFFD page \uFFFD');
             assert.match(resumed?.prompt ?? '', /synthetic \uFFFD|title \uFFFD/);

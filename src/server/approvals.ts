@@ -134,6 +134,19 @@ type TurnRow = {
   channel: string;
 };
 
+const jsonbText = (text: string) => toUSVString(text).replaceAll('\0', '\uFFFD');
+
+const jsonbValue = (value: unknown): unknown =>
+  typeof value === 'string'
+    ? jsonbText(value)
+    : Array.isArray(value)
+      ? value.map(jsonbValue)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.entries(value).map(([key, item]) => [jsonbText(key), jsonbValue(item)]),
+          )
+        : value;
+
 const notRun = (error: unknown) =>
   Boolean(error && typeof error === 'object' && (error as { notRun?: unknown }).notRun === true);
 
@@ -372,10 +385,8 @@ export async function createApprovals(
 ) {
   const failureReason = (error: unknown) =>
     Array.from(
-      toUSVString(
-        redact(
-          (error instanceof Error ? error.message : String(error)) || 'The action failed.',
-        ).replaceAll('\0', '\uFFFD'),
+      jsonbText(
+        redact((error instanceof Error ? error.message : String(error)) || 'The action failed.'),
       ),
     )
       .slice(0, 4000)
@@ -1133,7 +1144,7 @@ export async function createApprovals(
         })
           .then((result) => ({
             status: 'completed' as const,
-            result: JSON.parse(JSON.stringify(result ?? null)),
+            result: jsonbValue(JSON.parse(JSON.stringify(result ?? null))),
           }))
           .catch((error: unknown) => ({
             status: notRun(error) ? ('expired' as const) : ('uncertain' as const),
