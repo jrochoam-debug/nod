@@ -251,7 +251,10 @@ export async function attempts(fault, options = {}) {
   if (result.type !== 'ready' && fault.reopen !== false && Date.now() - started < 420_000) {
     await app.close();
     await ctx.powerLoss();
-    app = ctx.app(`${fault.id}-reopen`, options);
+    app = ctx.app(`${fault.id}-reopen`, {
+      ...options,
+      env: { ...options.env, PROBE_NETWORK: '' },
+    });
     result = note('quit and open', await app.outcome(0, limit));
     if (result.type === 'ready') recovery = 'quit and open';
   }

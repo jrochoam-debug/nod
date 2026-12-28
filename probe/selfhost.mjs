@@ -300,12 +300,25 @@ loginctl enable-linger ${process.env.USER}`);
     env: { ...process.env, ...environment },
   });
   const { stack, installed, before } = await ready('rootless', { docker: environment });
-  return {
-    result: before?.ok ? 'repaired' : 'stuck',
+  const first = {
     installed,
     before,
     runtime: await stack.logs('runtime'),
     states: await stack.states(),
+  };
+  let moved;
+  if (installed.ok && !before.ok) {
+    await stack.shell(`sed -i 's#- /var/run/docker.sock:#- ${runtime}/docker.sock:#' compose.yaml`);
+    await stack.compose('up -d --no-build --wait --wait-timeout 120').catch(() => {});
+    const marked = await stack
+      .mark()
+      .catch((error) => ({ error: tail(error.stderr || error.message) }));
+    moved = { marked, ...(await stack.probe()) };
+  }
+  return {
+    result: before?.ok ? 'repaired' : 'stuck',
+    ...first,
+    withTheUserSocketMounted: moved,
   };
 };
 
@@ -514,7 +527,22 @@ const faults = [
     id: 'P3-daemon-killed',
     row: 'P3',
     fault: 'dockerd killed with SIGKILL',
-    run: disturb(() => root('pkill -KILL -x dockerd')),
+    run: disturb(async (stack) => {
+      const image = await sh(
+        `docker inspect --format '{{.Config.Image}}' ${stack.project}-postgres-1`,
+      );
+      for (const policy of ['always', 'unless-stopped'])
+        await sh(
+          `docker rm -f probe-${policy} 2>/dev/null; docker run -d --init --name probe-${policy} --restart ${policy} --entrypoint sleep ${image} infinity`,
+        );
+      await root('pkill -KILL -x dockerd');
+      await delay(20_000);
+      log({
+        otherContainers: await sh(
+          `docker ps -a --filter name=probe- --format '{{.Names}}={{.Status}}'; journalctl -u docker --since '-1 min' --no-pager -o cat | grep -iE 'restor|kill|start' | tail -20`,
+        ),
+      });
+    }),
   },
   {
     id: 'P3-stop-start',
