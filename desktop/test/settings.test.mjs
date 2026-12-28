@@ -4989,6 +4989,29 @@ test('Telegram pairing opens the native app with the exact nonce and falls back 
   await assert.rejects(invoke(native), /unavailable/);
 });
 
+test('only the privacy address opens as an email link', async (t) => {
+  const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'), {
+    openExternal: async () => {},
+  });
+  f.showEngine();
+  const contents = f.windows.at(-1).webContents;
+  const follow = async (url) => {
+    let prevented = false;
+    contents.emit('will-navigate', { preventDefault: () => (prevented = true) }, url);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(prevented, true);
+  };
+  await follow('mailto:privacy@n8n.io');
+  assert.deepEqual(f.externalURLs, ['mailto:privacy@n8n.io']);
+  for (const url of [
+    'mailto:sam@example.test',
+    'mailto:privacy@n8n.io?bcc=sam@example.test',
+    'mailto:privacy@n8n.io,sam@example.test',
+  ])
+    await follow(url);
+  assert.deepEqual(f.externalURLs, ['mailto:privacy@n8n.io']);
+});
+
 test('native settings reject foreign windows, subframes, AI credentials, and web onboarding writes', async (t) => {
   const f = await runningDesktop(
     t,

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2 } from '../ui/icons';
+import { TrashIcon } from '../ui/icons';
+import { Button } from '../ui/button';
 import {
   AlertDialog,
   AlertDialogTrigger,
-  Button,
+  DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Notice } from '../ui/notice';
 import type { Schedule } from '../../shared/contracts';
 import { api, ApiError, errorMessage, requestAccountVersion } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
@@ -125,17 +126,16 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
         render={
           <Button
             variant="ghost"
-            size="icon"
+            square
             aria-label={`Delete schedule ${title}`}
             title="Delete"
             onClick={() => !uncertain && setError('')}
           />
         }
       >
-        <Trash2 size={16} aria-hidden="true" />
+        <TrashIcon aria-hidden="true" />
       </AlertDialogTrigger>
       <DialogContent
-        className="delete-plan-dialog"
         initialFocus={() => document.querySelector<HTMLButtonElement>('[data-keep-plan]')}
       >
         <DialogTitle>Delete schedule?</DialogTitle>
@@ -144,13 +144,13 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
           <span>Future runs will stop. Past activity stays in Usage.</span>
         </DialogDescription>
         {error && <Notice kind={uncertain ? 'info' : 'error'}>{error}</Notice>}
-        <div className="delete-plan-actions">
+        <DialogActions>
           <Button variant="ghost" data-keep-plan disabled={busy} onClick={close}>
             {uncertain ? 'Close' : 'Keep schedule'}
           </Button>
           {uncertain && (
             <>
-              <Button variant="outline" disabled={busy} onClick={() => void check()}>
+              <Button variant="secondary" disabled={busy} onClick={() => void check()}>
                 Check status
               </Button>
               {retryable && (
@@ -163,7 +163,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
           <Button variant="destructive" disabled={busy || uncertain} onClick={() => void remove()}>
             {busy ? 'Deleting…' : 'Delete schedule'}
           </Button>
-        </div>
+        </DialogActions>
       </DialogContent>
     </AlertDialog>
   );

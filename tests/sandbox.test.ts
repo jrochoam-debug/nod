@@ -3228,6 +3228,39 @@ test('turning computer use off cancels input waiting on a read, even if that rea
   }
 });
 
+test('one kept-out app that is no longer installed does not hide the names of the others', async () => {
+  const pool = {
+    query: async (sql: string, values: unknown[]) => {
+      assert.match(sql, /owner_id=\$1/);
+      assert.deepEqual(values, ['owner']);
+      return {
+        rows: [
+          { computer_use: true, computer_keep_out: ['com.example.Removed', 'com.example.Notes'] },
+        ],
+      };
+    },
+  } as unknown as Pool;
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: {
+      request: async (request) => {
+        assert.equal(request.op, 'locate');
+        if (request.bundle === 'com.example.Removed') throw new Error('App not found');
+        return { bundle: request.bundle, name: 'Notes' };
+      },
+    },
+  });
+  const server = Fastify();
+  computer.registerRoutes(server);
+  try {
+    const response = await server.inject('/api/computer-use/kept-out-names');
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { names: { 'com.example.Notes': 'Notes' } });
+  } finally {
+    await server.close();
+  }
+});
+
 test('computer use on macOS tells an app from its same-named helper processes by bundle ID', async () => {
   const pool = {
     query: async (sql: string) => {

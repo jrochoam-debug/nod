@@ -1,7 +1,8 @@
 import { plainText } from '../shared/plain-text';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft } from './ui/common-icons';
-import { ChatTop, BotNav, PanelProvider, NewBotDialog, Toasts, newBot } from './components/bots';
+import { ArrowLeftIcon } from './ui/common-icons';
+import { ChatTop, BotNav, PanelProvider, NewBotDialog, newBot } from './components/bots';
+import { Toasts } from './components/bot-toast';
 import {
   ChatBots,
   chatUnread,
@@ -12,11 +13,12 @@ import {
 } from './lib/bots';
 import { streamsForChat } from './lib/streams';
 import type { useAppState } from './hooks/use-app-state';
-import type { Artifact } from '../shared/contracts';
-import { useChatUnread } from './hooks/use-chat-unread';
+import type { Artifact, MessageHistoryPage } from '../shared/contracts';
+import { useChatUnread } from './pages/chat/use-chat-unread';
 import { usePageData } from './hooks/use-page-data';
-import { Button, Notice } from './ui/ui';
-import { ChatSkeleton } from './components/startup';
+import { Button } from './ui/button';
+import { Notice } from './ui/notice';
+import { ChatSkeleton } from './pages/chat/chat-skeleton';
 import { Sidebar } from './components/sidebar';
 import { PageHeader, pagesWithOwnHeader } from './components/page-title';
 import { useSleepNotice } from './components/sleep-notice';
@@ -135,6 +137,7 @@ export default function WorkspaceView({
     Array<{ id: string; text: string; botId?: string }>
   >([]);
   const ownerId = session.user!.id;
+  const botPages = useMemo(() => new Map<string, MessageHistoryPage>(), [ownerId, state?.threadId]);
   const openBotId = botIdOf(path);
   const [chatCursors, setChatCursors] = useState<Record<string, string>>(() =>
     readChatCursors(ownerId),
@@ -352,7 +355,7 @@ export default function WorkspaceView({
                       ) : error ? (
                         <div className="initial-loading">
                           <Notice>{error}</Notice>
-                          <Button variant="outline" onClick={() => void refresh()}>
+                          <Button variant="secondary" onClick={() => void refresh()}>
                             Try again
                           </Button>
                         </div>
@@ -365,8 +368,9 @@ export default function WorkspaceView({
                 <Suspense fallback={<ChatSkeleton />}>
                   {openBot && state && (
                     <BotChat
-                      key={openBot.id}
+                      key={`${ownerId}:${state.threadId}:${openBot.id}`}
                       bot={openBot}
+                      initialPage={botPages.get(openBot.id)}
                       focusMessageId={
                         botFocus?.botId === openBot.id ? botFocus.messageId : undefined
                       }
@@ -374,9 +378,10 @@ export default function WorkspaceView({
                       ownerId={ownerId}
                       state={state}
                       streams={streams}
-                      onMessagesLoaded={(messages, settledTurnIds) =>
-                        persistBotStreams(openBot.id, messages, settledTurnIds)
-                      }
+                      onMessagesLoaded={(page, settledTurnIds) => {
+                        botPages.set(openBot.id, page);
+                        persistBotStreams(openBot.id, page.messages, settledTurnIds);
+                      }}
                       connected={connected}
                       refresh={refresh}
                       visible
@@ -415,8 +420,8 @@ export default function WorkspaceView({
                   !sidebarItems.some((item) => item.path === path) && (
                     <div className="empty-state">
                       <h1>This page isn’t here.</h1>
-                      <Button variant="outline" onClick={() => navigate('/')}>
-                        <ArrowLeft size={16} />
+                      <Button variant="secondary" onClick={() => navigate('/')}>
+                        <ArrowLeftIcon />
                         Back to chat
                       </Button>
                     </div>

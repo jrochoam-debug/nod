@@ -1382,6 +1382,7 @@ function allowLocalRuntime(event) {
 }
 
 async function openExternal(value) {
+  if (value === 'mailto:privacy@n8n.io') return shell.openExternal(value);
   let url;
   try {
     url = new URL(value);

@@ -7355,17 +7355,27 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
       .update(JSON.stringify(await selected!.read()))
       .digest('hex');
     const failure = { credentialTag, reason: 'Synthetic key rejected.', failures: 1 };
-    const pause = (status: string) =>
+    const pause = (status: string, retryAt = Date.now() + 60_000) =>
       f.database.query('UPDATE model_connections SET status=$2, request_failures=$3 WHERE id=$1', [
         local,
         status,
-        JSON.stringify({ 'fixture-local': { ...failure, retryAt: Date.now() + 60_000 } }),
+        JSON.stringify({ 'fixture-local': { ...failure, retryAt } }),
       ]);
     const schedule = { kind: 'schedule' as const };
     await pause('reconnect');
     const broken = await f.create(ownerId, backend);
     assert.equal(broken.paused(schedule), true);
     await assert.rejects(broken.candidates(), /OpenAI-compatible connection/);
+    await pause('reconnect', Date.now() - 1);
+    const expired = await f.create(ownerId, backend);
+    assert.equal(expired.paused(schedule), true);
+    assert.equal(
+      expired.paused({
+        kind: 'schedule',
+        schedule: { connectionId: local, modelId: 'fixture-local', effort: 'off' },
+      }),
+      true,
+    );
     await pause('connected');
     assert.equal((await f.create(ownerId, backend)).paused(schedule), false);
     await f.database.query("UPDATE model_connections SET request_failures='{}' WHERE id=$1", [
@@ -8385,7 +8395,7 @@ test('unread chat boundary crosses the badge cap and keeps equal-time visual rep
     mergeChatReadCursor,
     readChatReadCursor,
     writeChatReadCursor,
-  } = await import('../src/web/lib/chat-unread.ts');
+  } = await import('../src/web/pages/chat/chat-unread.ts');
   const messages: import('../src/shared/contracts.ts').Message[] = Array.from(
     { length: 245 },
     (_, index) => ({
@@ -9157,6 +9167,7 @@ test('browser notification settings recover a reset permission only after an exp
   assert.ok(control);
   assert.equal(control.getAttribute('aria-checked'), 'false');
   assert.equal(control.disabled, false);
+  assert.equal(control.getAttribute('aria-readonly'), null);
   assert.equal(f.permissionRequests(), 0);
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(browserNotificationStatus(f.owner()).choice, 'disabled');
@@ -9174,24 +9185,26 @@ test('browser notification settings recover a reset permission only after an exp
   await f.act(async () => control.click());
   assert.equal(f.permissionRequests(), 1);
   assert.equal(control.getAttribute('aria-checked'), 'false');
-  assert.equal(control.disabled, true);
+  assert.equal(control.getAttribute('aria-readonly'), 'true');
   assert.equal(f.notifications.length, 1);
   await f.act(async () => f.window.dispatchEvent(new f.window.Event('focus')));
   assert.equal(f.permissionRequests(), 1);
-  assert.equal(control.disabled, true);
+  assert.equal(control.getAttribute('aria-readonly'), 'true');
   await f.act(async () => answer('default'));
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(control.getAttribute('aria-checked'), 'false');
   assert.equal(control.disabled, false);
+  assert.equal(control.getAttribute('aria-readonly'), null);
   assert.ok(f.document.querySelector('[role="alert"]'));
   await f.act(async () => control.click());
   assert.equal(f.permissionRequests(), 2);
   assert.equal(control.getAttribute('aria-checked'), 'false');
-  assert.equal(control.disabled, true);
+  assert.equal(control.getAttribute('aria-readonly'), 'true');
   await f.act(async () => answer('granted'));
   assert.equal(browserNotificationStatus(f.owner()).enabled, true);
   assert.equal(control.getAttribute('aria-checked'), 'true');
   assert.equal(control.disabled, false);
+  assert.equal(control.getAttribute('aria-readonly'), null);
   assert.equal(f.notifications.length, 2);
   assert.equal(f.document.querySelector('[role="alert"]'), null);
   const testAction = [...f.document.querySelectorAll('button')].find(

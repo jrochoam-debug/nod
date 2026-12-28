@@ -50,7 +50,7 @@ import {
 import { createCommunication } from '../src/server/communication.ts';
 import { channelReply } from '../src/server/channels.ts';
 import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-card.tsx';
-import { MessageText } from '../src/web/components/message.tsx';
+import { MessageText } from '../src/web/components/message/index.tsx';
 import { createE2eCurators } from '../scripts/e2e-curators.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
 import { createPiMemoryCurator } from '../src/providers/pi/memory-curator.ts';

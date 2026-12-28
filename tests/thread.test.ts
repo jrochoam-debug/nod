@@ -59,7 +59,7 @@ import { memoryObjectStore } from './fixtures/object-store.ts';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
-import { suggestedTaskStatus } from '../src/web/lib/chat-messages.ts';
+import { suggestedTaskStatus } from '../src/web/pages/chat/chat-messages.ts';
 import { moreIdeasLine } from '../src/shared/sender-apps.ts';
 
 test(
@@ -8062,9 +8062,10 @@ test(
           await waitFor(settledThread);
           const run = dependencies.runTurn;
           const { getSchema } = await import('@tiptap/core');
-          const { createComposerExtensions } = await import('../src/web/lib/composer-editor.ts');
+          const { createComposerExtensions } =
+            await import('../src/web/components/composer/editor.ts');
           const { composerMarkdown, composerDisplayMarkdown } =
-            await import('../src/web/lib/composer-markdown.ts');
+            await import('../src/web/components/composer/markdown.ts');
           const schema = getSchema(createComposerExtensions({ submit() {}, upload() {} }));
           const botA = randomUUID();
           const archivedBot = randomUUID();

@@ -14,6 +14,7 @@ export type AccountTab =
 export interface AccountControls {
   user: AccountUser;
   analyticsId?: string;
+  appVersion?: string;
   theme: AccountTheme;
   usageData: boolean;
   traces?: boolean;
