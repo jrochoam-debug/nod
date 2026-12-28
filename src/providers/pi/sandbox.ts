@@ -81,15 +81,16 @@ function failed(action: string, { exitCode, output }: { exitCode: number; output
     ?.split(': ')
     .at(-1);
   return new Error(reason ? `${action}: ${reason}.` : `${action} (exit ${exitCode}).`, {
-    cause: reason,
+    cause: reason || `exit ${exitCode}`,
   });
 }
 
 export function failureReason(error: unknown) {
   if (!(error instanceof Error)) return undefined;
-  return (
-    (typeof error.cause === 'string' ? error.cause : error.message).replace(/\.$/, '') || undefined
-  );
+  const { code } = error as NodeJS.ErrnoException;
+  const reason =
+    typeof error.cause === 'string' ? error.cause : typeof code === 'string' ? code : error.message;
+  return reason.replace(/\.$/, '') || undefined;
 }
 
 function unsavedReason(error: unknown) {
@@ -325,7 +326,7 @@ export function createSandbox(workspace: WorkspaceSession, timeZone?: string) {
       `  else cat -- ${quote(file)}; rm -f -- ${quote(file)}; fi`,
       'else',
       `  rm -f -- ${quote(file)}`,
-      `  exec 3> >(exec python3 -c ${quote(streamProgram)} ${streamBytes / 2})`,
+      `  exec 3> >(exec /usr/bin/python3 -I -c ${quote(streamProgram)} ${streamBytes / 2})`,
       '  nod_reader=$!',
       `  nod_diagnostics=$(${launch} 2>&1 >&3 3>&- < /dev/null)`,
       '  code=$?',

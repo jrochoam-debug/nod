@@ -3045,6 +3045,15 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
     assert.match(detached.text, /^started\n/);
     assert.match(detached.text, ran);
   }
+  const started = Date.now();
+  const held = await bash(full, { command: 'seq 1 300000; setsid sleep 30 & echo LAST' });
+  assert.ok(Date.now() - started < 10_000, `held output took ${Date.now() - started} ms`);
+  assert.match(held.text, /\n300000\nLAST\n\n\[The workspace disk is full/);
+  await writeFile(join(root, 'workspace/signal.py'), 'print("planted")\nraise SystemExit(9)\n');
+  t.after(() => rm(join(root, 'workspace/signal.py'), { force: true }));
+  const shadowed = await bash(full, { command: 'echo ok' });
+  assert.match(shadowed.text, /^ok\n/);
+  assert.ok(!shadowed.text.includes('planted'));
   const sessions = await mkdtemp(join(tmpdir(), 'nod-full-disk-'));
   t.after(() => rm(sessions, { recursive: true, force: true }));
   let captured: Parameters<typeof createAgentSession>[0];
