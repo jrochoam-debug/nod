@@ -3,10 +3,12 @@ import {
   disk,
   distributionOf,
   engine,
+  events,
   existsSync,
   fill,
   freeBytes,
   guest,
+  installWslAgain,
   join,
   log,
   mkdir,
@@ -329,27 +331,38 @@ flows.storage = [
       ];
     },
   },
-  {
-    id: 'W11-fill-import',
-    title: 'The drive fills up during the first import, then space is freed',
+  ...[
+    {
+      id: 'W11-fill-import',
+      title: 'The drive fills up during the first import, then space is freed',
+      letter: 'P',
+      reached: async (dataRoot) =>
+        (await readJson(statePath(dataRoot)).catch(() => ({}))).computerPath,
+    },
+    {
+      id: 'W11-fill-start',
+      title:
+        'The drive fills up when the new computer starts for the first time, then space is freed',
+      letter: 'Q',
+      reached: async (_dataRoot, out) =>
+        events(out).some(({ message }) => /^Starting your private/.test(message ?? '')),
+    },
+  ].map(({ id, title, letter, reached: when }) => ({
+    id,
+    title,
     run: async () => {
-      const target = await drive('P', { size: 30_720 });
+      const target = await drive(letter, { size: 30_720 });
       const dataRoot = join(target.path, 'profile');
       const block = join(target.path, 'filler.bin');
       const attempts = [];
       const go = async (label, options) => {
-        attempts.push(
-          await attempt('W11-fill-import', label, { dataRoot, mark: true, ...options }),
-        );
+        attempts.push(await attempt(id, label, { dataRoot, mark: true, ...options }));
         return attempts.at(-1);
       };
       const first = await go('1', {
-        during: async () => {
-          const folder = await waitUntil(
-            async () => (await readJson(statePath(dataRoot)).catch(() => ({}))).computerPath,
-            { limit: 240_000, every: 50 },
-          );
-          if (folder) await fill(block, 0.4 * GB);
+        during: async ({ out }) => {
+          if (await waitUntil(() => when(dataRoot, out), { limit: 240_000, every: 50 }))
+            await fill(block, 0.4 * GB);
         },
       });
       const second = await go('2');
@@ -375,7 +388,7 @@ flows.storage = [
         attempts,
       ];
     },
-  },
+  })),
 ];
 
 let old;
@@ -597,4 +610,20 @@ flows.legacy = [
       verify: ({ path }) => (existsSync(path) ? undefined : 'the old disk was deleted'),
     },
   ),
+];
+
+flows.wsl = [
+  {
+    id: 'H-install-wsl',
+    title: 'WSL is removed, then installed with the command behind Install WSL',
+    run: async () => {
+      log(await wsl(['--uninstall'], { allow: () => true }));
+      const by = await installWslAgain();
+      return [
+        by === "Nod's own Install WSL" ? 'repaired' : 'stuck',
+        `installed by: ${by ?? 'none of the commands'}`,
+        [],
+      ];
+    },
+  },
 ];

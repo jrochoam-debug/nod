@@ -70,6 +70,20 @@ export const clean = {
 
 const coded = ({ code }) => /^(NOD|RUNTIME)_/.test(code ?? '');
 
+const loseWslg = async (context) => {
+  context.keeper?.kill();
+  await wsl(['--terminate', distributionOf(main)]);
+  context.keeper = spawn(
+    join(system32, 'wsl.exe'),
+    ['-d', distributionOf(main), '-u', 'root', '--exec', 'sleep', '3600'],
+    { stdio: 'ignore', windowsHide: true },
+  );
+  await delay(8000);
+  log(
+    `  ${await guest(main, 'echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"; ls -d /mnt/wslg/runtime-dir; umount -l /mnt/wslg; ls -a /mnt/wslg; pgrep -x dockerd || true')}`,
+  );
+};
+
 export const groups = {
   data: [
     {
@@ -391,18 +405,8 @@ ls /var/lib/docker`),
       title: 'The WSLg folder that WSL names in XDG_RUNTIME_DIR is missing when Docker starts',
       keep: both,
       limit: 700_000,
-      inject: async (context) => {
-        await wsl(['--terminate', distributionOf(main)]);
-        context.keeper = spawn(
-          join(system32, 'wsl.exe'),
-          ['-d', distributionOf(main), '-u', 'root', '--exec', 'sleep', '3600'],
-          { stdio: 'ignore', windowsHide: true },
-        );
-        await delay(8000);
-        log(
-          `  ${await guest(main, 'echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"; ls -d /mnt/wslg/runtime-dir; umount -l /mnt/wslg; ls -a /mnt/wslg; pgrep -x dockerd || true')}`,
-        );
-      },
+      inject: loseWslg,
+      between: loseWslg,
       heal: async (context) => {
         context.keeper.kill();
         await wsl(['--shutdown']);
@@ -422,6 +426,15 @@ ls /var/lib/docker`),
     },
   ],
 };
+
+for (const fault of groups.data.filter(({ id }) => /^W1-(?!gone)/.test(id))) {
+  const { inject } = fault;
+  fault.inject = async (context) => {
+    context.path = await diskFile();
+    await inject(context);
+  };
+  fault.verify = ({ path }) => (existsSync(path) ? undefined : 'the old disk was deleted');
+}
 
 const tool = join(engine, 'windows-runtime\\bin\\docker.exe');
 const manifest = join(engine, 'windows-runtime\\manifest.json');

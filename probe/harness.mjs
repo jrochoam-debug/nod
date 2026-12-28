@@ -16,7 +16,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 delete process.env.PSModulePath;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -202,7 +202,7 @@ export async function restore({ dataRoot, name, basePath }) {
   log(`Restored ${name} in ${Math.round((Date.now() - started) / 1000)} s.`);
 }
 
-const events = (out) => {
+export const events = (out) => {
   if (!existsSync(out)) return [];
   const content = readFileSync(out, 'utf8');
   return content
@@ -356,6 +356,41 @@ export function release(name, patterns) {
     { stdio: 'inherit' },
   );
   return folder;
+}
+
+export async function installWslAgain(engineFolder = engine) {
+  const { installWsl } = await import(
+    pathToFileURL(join(engineFolder, 'desktop/runtime/windows.mjs')).href
+  );
+  const run = (args) => () =>
+    new Promise((accept, reject) =>
+      execFile(
+        system('wsl.exe'),
+        args,
+        { env: { ...process.env, WSL_UTF8: '1' }, timeout: 900_000, windowsHide: true },
+        (error, stdout, stderr) =>
+          error
+            ? reject(Object.assign(error, { message: `${stdout}${stderr}`, exitCode: error.code }))
+            : accept(`${stdout}${stderr}`),
+      ),
+    );
+  for (const [name, action] of [
+    ["Nod's own Install WSL", () => installWsl()],
+    ['wsl --install --no-distribution', run(['--install', '--no-distribution'])],
+    ['wsl --install', run(['--install'])],
+  ]) {
+    const started = Date.now();
+    const answer = await action().then(
+      (output) => `exit 0 ${output ?? ''}`,
+      (error) => `exit ${error.exitCode} ${error.message}`,
+    );
+    const version = await wsl(['--version'], { allow: () => true });
+    const works = /WSL version/.test(version);
+    log(
+      `  ${name}: ${answer.replaceAll('\0', '').replace(/\s+/g, ' ').slice(0, 400)} (${Math.round((Date.now() - started) / 1000)} s). WSL ${works ? 'is installed' : 'is still missing'}.`,
+    );
+    if (works) return name;
+  }
 }
 
 export async function report(value) {

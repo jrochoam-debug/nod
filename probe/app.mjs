@@ -12,6 +12,7 @@ import {
   engine,
   existsSync,
   hold,
+  installWslAgain,
   installed,
   join,
   log,
@@ -825,7 +826,15 @@ apps['app-w9'] = [
       await mkdir(place, { recursive: true });
       await writeFile(
         join(place, 'settings.json'),
-        JSON.stringify({ welcome: { usageData: false, continued: true, acknowledged: true } }),
+        JSON.stringify({
+          version: 2,
+          theme: 'system',
+          launchAtLogin: false,
+          notifications: false,
+          onboardingPreferenceStep: 'launchAtLogin',
+          secrets: {},
+          welcome: { usageData: false, continued: true, acknowledged: true },
+        }),
       );
       const open = () => asUser(`start "" "${target}\\nod.exe"`);
       const close = () => asUser(`"${target}\\nod.exe" --quit`, 90_000).catch(() => {});
@@ -856,10 +865,9 @@ apps['app-w9'] = [
       const again = view(events());
       log(`  Marker: ${JSON.stringify(after)}; windows: ${JSON.stringify(again).slice(0, 1500)}`);
       const from = lines(file).length;
-      log(
-        `  An administrator installs WSL: ${(await wsl(['--install', '--no-distribution', '--web-download'], { timeout: 900_000, allow: () => true })).replace(/\s+/g, ' ').slice(-300)}`,
-      );
-      log(await wsl(['--version'], { allow: () => true }));
+      const by = await installWslAgain(join(target, 'resources\\engine'));
+      log(`  An administrator installed WSL with: ${by ?? 'nothing worked'}.`);
+      if (!by) throw new Error('WSL could not be installed again.');
       const ready = await waitUntil(
         () =>
           lines(file)
