@@ -70,22 +70,39 @@ export async function protectWindowsProfile(root, resourcesPath) {
 }
 
 async function readComputerState(path, distribution) {
+  let text;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw new Error(
+      `Nod could not read its private computer configuration (${error.code || error.message}).`,
+      { cause: error },
+    );
+  }
   let saved;
   try {
-    saved = JSON.parse(await readFile(path, 'utf8'));
-  } catch (error) {
-    if (error.code === 'ENOENT' || error instanceof SyntaxError) return;
-    throw error;
-  }
+    saved = JSON.parse(text);
+  } catch {}
+  if (saved === null || typeof saved !== 'object') saved = {};
+  if (typeof saved.distribution === 'string' && saved.distribution !== distribution) return;
+  const computerPath =
+    typeof saved.computerPath === 'string' && isAbsolute(saved.computerPath)
+      ? saved.computerPath
+      : undefined;
   if (
-    saved?.version === 1 &&
+    saved.version === 1 &&
     saved.distribution === distribution &&
     (saved.initializing === undefined || typeof saved.initializing === 'boolean') &&
-    (saved.computerPath === undefined ||
-      (typeof saved.computerPath === 'string' && isAbsolute(saved.computerPath))) &&
+    (saved.computerPath === undefined || computerPath) &&
     /^[a-f0-9]{64}$/.test(saved.password)
   )
     return saved;
+  return {
+    ...(/^[a-f0-9]{64}$/.test(saved.password) && { password: saved.password }),
+    ...(computerPath && { computerPath }),
+    damaged: text,
+  };
 }
 
 async function removeStaging(saved, distribution) {
@@ -388,6 +405,28 @@ async function prepareWindows(options, onComputerStart, progress) {
   await removeStaging(saved, distribution);
   progress.step = 'wsl';
   const { ready, registered } = await distributions(wsl, hostEnvironment, signal);
+  if (saved?.damaged !== undefined) {
+    if (!ready.includes(distribution))
+      throw new Error(
+        'The Nod local computer configuration is damaged, and WSL does not list Nod’s private computer as ready, so Nod stopped without changing it.',
+      );
+    if (saved.password === undefined && options.database?.pendingMove !== false)
+      throw new Error(
+        'The Nod local computer configuration is damaged, and Nod can’t rebuild it while your saved data still needs to move out of the private computer.',
+      );
+    await writeFile(
+      `${configPath}.damaged-${new Date().toISOString().replaceAll(':', '-')}`,
+      saved.damaged,
+      { mode: 0o600, flag: 'wx', flush: true },
+    );
+    saved = {
+      version: 1,
+      distribution,
+      password: saved.password ?? randomBytes(32).toString('hex'),
+      computerPath: saved.computerPath,
+      initializing: false,
+    };
+  }
   const finished = saved !== undefined && saved.initializing !== true;
   let existing = finished && ready.includes(distribution);
   if (registered.includes(distribution) && !existing)
@@ -432,8 +471,16 @@ async function prepareWindows(options, onComputerStart, progress) {
     runWsl(wsl, [...guestArgs, ...command], { env: hostEnvironment, signal, ...extra }, 'guest');
   const temporaryState = `${configPath}.${randomBytes(6).toString('hex')}.tmp`;
   const save = async () => {
-    await writeFile(temporaryState, JSON.stringify(saved), { flag: 'wx' });
-    await rename(temporaryState, configPath);
+    try {
+      await writeFile(temporaryState, JSON.stringify(saved), {
+        mode: 0o600,
+        flag: 'wx',
+        flush: true,
+      });
+      await rename(temporaryState, configPath);
+    } finally {
+      await rm(temporaryState, { force: true });
+    }
   };
   await save();
   onComputerStart();

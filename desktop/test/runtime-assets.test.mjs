@@ -5535,13 +5535,14 @@ process.exit(code);
       return state.calls;
     };
     let downloads = 0;
-    const prepare = (computerDirectory, inspectDisk) =>
+    const prepare = (computerDirectory, inspectDisk, pendingMove = false) =>
       prepareWindowsRuntime(
         {
           dataRoot: profile,
           resourcesPath: resources,
           computerDirectory,
           inspectDisk,
+          database: { pendingMove },
           resolveDownloadUrl: async () => 'https://runtime.example.invalid/guest.tar.gz',
           fetch: async () => {
             downloads++;
@@ -5698,28 +5699,57 @@ process.exit(code);
     );
     const { initializing, ...legacy } = JSON.parse(original);
     const replaced = [`--unregister ${distribution}`, `--import ${distribution}`];
+    const roomy = async () => ({ bavail: 64 * space, bsize: 1, dev: 1 });
     for (const scenario of [
       { name: 'missing configuration', expected: replaced },
-      { name: 'unreadable configuration', bytes: '{', expected: replaced },
-      { name: 'null configuration', value: null, expected: replaced },
+      { name: 'unreadable configuration', bytes: '{', damaged: true },
+      { name: 'empty configuration', bytes: '', damaged: true },
+      { name: 'null configuration', value: null, damaged: true },
       {
         name: 'relative computer path',
         value: { ...JSON.parse(original), computerPath: 'relative', initializing: true },
-        expected: replaced,
+        damaged: true,
       },
       {
         name: 'invalid version',
         value: { ...JSON.parse(original), version: 2 },
-        expected: replaced,
+        damaged: true,
+        path: computer,
       },
       {
         name: 'invalid password',
         value: { ...JSON.parse(original), password: 'invalid' },
-        expected: replaced,
+        damaged: true,
+        path: computer,
       },
       {
         name: 'invalid marker',
         value: { ...JSON.parse(original), initializing: 'false' },
+        damaged: true,
+        path: computer,
+      },
+      {
+        name: 'damaged configuration for a computer that is not ready',
+        bytes: '{',
+        hidden: true,
+        refused: /not list/,
+      },
+      {
+        name: 'damaged configuration for a computer that is not registered',
+        bytes: '{',
+        hidden: true,
+        absent: true,
+        refused: /not list/,
+      },
+      {
+        name: 'damaged configuration while saved data must move',
+        bytes: '{',
+        pendingMove: true,
+        refused: /move out/,
+      },
+      {
+        name: 'another computer’s configuration',
+        value: { ...JSON.parse(original), distribution: 'nod-000000000000' },
         expected: replaced,
       },
       {
@@ -5750,23 +5780,50 @@ process.exit(code);
         expected: [`--import-in-place ${distribution}`, `--import ${distribution}`],
       },
     ]) {
-      if (scenario.value === undefined && scenario.bytes === undefined) await rm(configPath);
-      else await writeFile(configPath, scenario.bytes ?? JSON.stringify(scenario.value));
+      const bytes =
+        scenario.value === undefined && scenario.bytes === undefined
+          ? undefined
+          : (scenario.bytes ?? JSON.stringify(scenario.value));
+      if (bytes === undefined) await rm(configPath);
+      else await writeFile(configPath, bytes);
       await wsl({
         ready: scenario.hidden ? [] : [distribution],
         registered: scenario.absent ? [] : [distribution],
       });
-      await assert.rejects(prepare(), { step: 'start', exitCode: 7 }, scenario.name);
+      const kept = async () =>
+        (await readdir(dirname(configPath))).filter((name) =>
+          name.startsWith('state.json.damaged-'),
+        );
+      if (scenario.refused)
+        await assert.rejects(prepare(undefined, roomy, scenario.pendingMove), scenario.refused);
+      else
+        await assert.rejects(
+          prepare(undefined, roomy),
+          { step: scenario.damaged ? 'update' : 'start', exitCode: 7 },
+          scenario.name,
+        );
       assert.deepEqual(
         (await wsl()).filter((call) => /^--(?:unregister|import|import-in-place) /.test(call)),
-        scenario.expected,
+        scenario.expected ?? [],
         scenario.name,
       );
-      const repaired = await saved();
-      assert.equal(repaired.initializing, false, scenario.name);
-      if (scenario.expected.includes(`--import ${distribution}`))
-        assert.notEqual(repaired.computerPath, computer, scenario.name);
-      else assert.equal(repaired.computerPath, computer, scenario.name);
+      if (scenario.refused) {
+        assert.equal(await readFile(configPath, 'utf8'), bytes, scenario.name);
+        assert.deepEqual(await kept(), [], scenario.name);
+      } else {
+        const repaired = await saved();
+        assert.equal(repaired.initializing, false, scenario.name);
+        if (scenario.damaged) {
+          assert.equal(repaired.computerPath, scenario.path, scenario.name);
+          assert.equal(repaired.distribution, distribution, scenario.name);
+          assert.match(repaired.password, /^[a-f0-9]{64}$/, scenario.name);
+          const [copy] = await kept();
+          assert.equal(await readFile(join(dirname(configPath), copy), 'utf8'), bytes);
+          await rm(join(dirname(configPath), copy));
+        } else if (scenario.expected.includes(`--import ${distribution}`))
+          assert.notEqual(repaired.computerPath, computer, scenario.name);
+        else assert.equal(repaired.computerPath, computer, scenario.name);
+      }
       assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
       await writeFile(configPath, original);
     }
