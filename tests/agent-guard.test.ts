@@ -5899,6 +5899,171 @@ test('a scheduled run never sends a placeholder-only reply', async () => {
   assert.deepEqual(owner.replies, ['\u{1f44d}']);
 });
 
+test('NO_REPLY never reaches the owner and never turns a failed scheduled run into a quiet success', async () => {
+  const scheduled = { background: true, scheduledRun: true } as const;
+  const sendThenEnd = (
+    message: Record<string, unknown>,
+    before: (tools: Map<string, AgentTool>) => Promise<unknown> = async () => {},
+    overrides: Partial<RuntimeContext> = {},
+  ) => {
+    let prompts = 0;
+    return fixture(
+      async (tools, emit) => {
+        prompts++;
+        await before(tools);
+        await call(tools, 'send_message', message).catch(() => {});
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: '' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      { ...scheduled, ...overrides },
+    ).then((run) => ({ ...run, prompts }));
+  };
+
+  for (const text of [
+    'NO_REPLY',
+    '`NO_REPLY`',
+    '**NO_REPLY**',
+    'Checked the synthetic feed; nothing new. NO_REPLY',
+  ])
+    for (const intent of [undefined, 'final']) {
+      const quiet = await sendThenEnd({ text, ...(intent ? { intent } : {}) });
+      assert.deepEqual(quiet.replies, [], text);
+      assert.equal(quiet.prompts, 1, text);
+      assert.equal(quiet.result.status, 'succeeded', text);
+      assert.equal(quiet.result.spokenReply, undefined, text);
+    }
+
+  const mentioned = `Synthetic note: ${'the feed lists NO_REPLY as a sender label in long entries. '.repeat(4)}`;
+  const longer = await sendThenEnd({ text: mentioned });
+  assert.deepEqual(longer.replies, [mentioned.trim()]);
+
+  let nudged = 0;
+  const askedAgain = await fixture(async (tools, emit, _options, request) => {
+    nudged++;
+    if (nudged > 1) {
+      assert.match(request, /You ended this scheduled run/);
+      await call(tools, 'send_message', { text: '`NO_REPLY`' });
+    }
+    emit({ type: 'message_start' });
+    emit({ type: 'final', text: '' });
+    emit({ type: 'message_end', status: 'succeeded' });
+  }, scheduled);
+  assert.equal(nudged, 2);
+  assert.deepEqual(askedAgain.replies, []);
+  assert.equal(askedAgain.result.status, 'succeeded');
+
+  const observed = await sendThenEnd({ text: 'NO_REPLY' }, (tools) =>
+    call(tools, 'nod', {
+      action: 'schedule_record_observation',
+      args: {
+        status: 'unavailable',
+        sourceUrl: 'https://example.test/feed',
+        summary: 'Synthetic feed did not load.',
+      },
+    }),
+  );
+  assert.deepEqual(observed.replies, []);
+  assert.equal(observed.prompts, 1);
+
+  const failingRead = {
+    integration: async (
+      action: string,
+      _args: Record<string, unknown>,
+      _signal: AbortSignal,
+      admit?: (approved: boolean, read: boolean) => Promise<void>,
+    ) => {
+      await admit?.(false, true);
+      if (action === 'GMAIL_FETCH_EMAILS')
+        throw new ScheduledAppReadError('HTTP 401: Synthetic inbox sign-in expired.', false);
+      return { items: [] };
+    },
+  } as Partial<RuntimeContext>;
+  for (const message of [
+    { text: 'NO_REPLY' },
+    { text: 'NO_REPLY', intent: 'final', scheduleCompleted: true },
+  ]) {
+    const unread = await sendThenEnd(
+      message,
+      async (tools) => {
+        await call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }).catch(() => {});
+        await call(tools, 'browser', { action: 'open', url: 'https://example.com/' });
+      },
+      failingRead,
+    );
+    assert.deepEqual(unread.replies, []);
+    assert.equal(unread.result.status, 'failed');
+    assert.match(unread.result.error ?? '', /Synthetic inbox sign-in expired/);
+  }
+
+  const unsent = await sendThenEnd(
+    { text: 'NO_REPLY' },
+    (tools) =>
+      call(tools, 'apps', {
+        action: 'GMAIL_SEND_EMAIL',
+        args: { recipient_email: 'ana@example.test', subject: 'Synthetic', body: 'Synthetic' },
+      }).catch(() => {}),
+    {
+      integration: async (_action, _args, _signal, admit) => {
+        await admit?.(false, false);
+        throw new ScheduledEmailError('Synthetic refused.', true, false);
+      },
+    },
+  );
+  assert.deepEqual(unsent.replies, []);
+  assert.equal(unsent.result.status, 'failed');
+  assert.match(unsent.result.error ?? '', /^The email was not sent\. Synthetic refused\./);
+
+  const chat = async (answers: Array<{ text?: string; final?: string }>) => {
+    const deltas: string[] = [];
+    const requests: string[] = [];
+    const run = await fixture(
+      async (tools, emit, _options, request) => {
+        requests.push(request);
+        const answer = answers[requests.length - 1] ?? { final: 'NO_REPLY' };
+        if (answer.text) await call(tools, 'send_message', { text: answer.text });
+        const final = answer.final ?? '';
+        emit({ type: 'message_start' });
+        if (final) emit({ type: 'text_delta', text: final });
+        emit({ type: 'final', text: final });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      { delta: (text) => void deltas.push(text) },
+    );
+    return { ...run, deltas: deltas.join(''), requests };
+  };
+  const answer = 'Synthetic answer for the owner.';
+  for (const first of [{ final: 'NO_REPLY' }, { final: '**NO_REPLY**' }, { text: '`NO_REPLY`' }]) {
+    const recovered = await chat([first, { final: answer }]);
+    assert.equal(recovered.requests.length, 2);
+    assert.match(recovered.requests[1]!, /NO_REPLY/);
+    assert.deepEqual(recovered.replies, [answer]);
+    assert.equal(recovered.result.status, 'succeeded');
+    assert.doesNotMatch(recovered.deltas, /NO_REPLY/i);
+  }
+  const resent = await chat([{ final: 'NO_REPLY' }, { text: answer }]);
+  assert.deepEqual(resent.replies, [answer]);
+
+  for (const again of [{ final: 'NO_REPLY' }, { final: '' }]) {
+    const silent = await chat([{ final: 'NO_REPLY' }, again]);
+    assert.equal(silent.requests.length, 2);
+    assert.deepEqual(silent.replies, []);
+    assert.equal(silent.result.status, 'failed');
+    assert.match(silent.result.error ?? '', /no answer.*even after Nod asked again/i);
+    assert.doesNotMatch(silent.deltas, /NO_REPLY/i);
+  }
+
+  const answeredFirst = await chat([{ text: answer, final: 'NO_REPLY' }]);
+  assert.equal(answeredFirst.requests.length, 1);
+  assert.deepEqual(answeredFirst.replies, [answer]);
+  assert.equal(answeredFirst.result.status, 'succeeded');
+
+  const explained = 'Nod uses NO_REPLY to end a scheduled run without a message.';
+  const discussed = await chat([{ final: explained }]);
+  assert.equal(discussed.requests.length, 1);
+  assert.deepEqual(discussed.replies, [explained]);
+});
+
 describe('memory evidence resend', () => {
   const message = (id: string) => ({
     id,
