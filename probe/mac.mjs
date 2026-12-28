@@ -83,6 +83,11 @@ const guest = (script, timeout) =>
 async function loadByHand() {
   const seconds = {};
   const samples = [];
+  log({
+    started: (
+      await lima(['start', '--tty=false', 'nod'], '', 900_000).catch((error) => error.message)
+    ).slice(-200),
+  });
   let done = false;
   const sampling = (async () => {
     while (!done) {
@@ -109,6 +114,9 @@ async function loadByHand() {
   }
   done = true;
   await sampling;
+  await lima(['stop', '--tty=false', 'nod'], '', 120_000).catch((error) =>
+    log({ stop: error.message.slice(-300) }),
+  );
   return seconds;
 }
 
