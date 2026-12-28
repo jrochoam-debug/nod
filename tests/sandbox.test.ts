@@ -930,7 +930,8 @@ test('workspace command failures before the supervisor starts never write the re
   const notReady = run([JSON.stringify({ type: 'exit', code: 0, reason: null })]);
   await assert.rejects(notReady.result, {
     uncertain: false,
-    message: 'The workspace command did not run: its supervisor sent an invalid response.',
+    message:
+      'The workspace command did not run: its supervisor sent an invalid response ({"type":"exit","code":0,"reason":null}).',
   });
   assert.equal(notReady.written(), '');
 
@@ -1052,7 +1053,7 @@ test('a command Docker refuses before it starts names the reason, and the next c
     refuse = () => undefined;
     assert.equal((await helper.exec('echo again')).exitCode, 0);
     assert.equal((await main.exec('echo again')).exitCode, 0);
-    assert.equal(main.available(), true);
+    assert.equal(main.available?.(), true);
   } finally {
     await workspace.dispose();
   }
