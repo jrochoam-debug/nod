@@ -18,6 +18,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+delete process.env.PSModulePath;
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = 'C:\\probe';
 const spare = 'D:\\probe';

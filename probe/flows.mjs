@@ -10,6 +10,7 @@ import {
   log,
   mkdir,
   open,
+  ps,
   quiet,
   readJson,
   release,
@@ -44,6 +45,8 @@ const powerCut = () =>
   sh('taskkill.exe', ['/F', '/IM', 'vmwp.exe'], { allow: () => true }).then((output) =>
     log(`  Power cut: ${output.replace(/\s+/g, ' ').slice(0, 200)}`),
   );
+const restartService = () =>
+  ps('Restart-Service WSLService -Force', undefined, { timeout: 120_000 });
 const discard = async (dataRoot) => {
   await stopEverything();
   await quiet(wsl(['--unregister', distributionOf(dataRoot)]));
@@ -114,19 +117,46 @@ flows.kill = [
     keep: both,
     inject: () => attempt(`K1-finished-${name}`, 'killed', { dataRoot: main, kill }),
   })),
-  ...[false, true].map((power) => ({
-    id: power ? 'K1-finished-power' : 'K1-finished-ready',
-    title: power
-      ? 'The PC loses power while Nod is ready'
-      : 'The process tree is killed while Nod is ready',
+  ...[
+    {
+      id: 'K1-finished-ready',
+      title: 'The process tree is killed while Nod is ready',
+    },
+    {
+      id: 'K1-finished-power',
+      title: 'The PC loses power while Nod is ready',
+      then: async () => {
+        await powerCut();
+        await sh('taskkill.exe', ['/F', '/IM', 'postgres.exe'], { allow: () => true });
+        await restartService();
+      },
+    },
+    {
+      id: 'K1-vm-crash',
+      title: 'The WSL virtual machine crashes and Nod is closed at the same moment',
+      then: powerCut,
+      heal: async () => {
+        const started = Date.now();
+        const answer = await wsl(['--status'], { timeout: 60_000 }).then(
+          () => 'answered',
+          (error) => error.message.slice(0, 200),
+        );
+        log(`  wsl --status: ${answer} after ${Math.round((Date.now() - started) / 1000)} s.`);
+        await restartService();
+      },
+    },
+  ].map(({ id, title, then, heal }) => ({
+    id,
+    title,
+    heal,
     keep: both,
     inject: async () => {
-      await attempt('K1-finished-ready', 'killed', {
+      await attempt(id, 'killed', {
         dataRoot: main,
         stay: true,
         kill: (seen) => seen.some(({ kind }) => kind === 'ready'),
       });
-      if (power) await powerCut();
+      await then?.();
     },
   })),
 ];

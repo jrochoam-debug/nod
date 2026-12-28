@@ -254,6 +254,10 @@ apps['app-k4'] = [
           () => model.seen.find((entry) => entry.wanted === wanted && entry.results.length),
           { limit: 150_000, every: 500 },
         );
+        if (!reply)
+          log(
+            `  Requests to the synthetic model: ${JSON.stringify(model.seen.slice(-6).map(({ tools, ...entry }) => ({ ...entry, tools: tools.length > 12 ? tools.length : tools }))).slice(0, 4000)}`,
+          );
         const output = reply?.results.join(' ') ?? '<no tool result in 150 s>';
         const command = output.includes(`command-${wanted}`) && output.includes('synthetic');
         const page =
@@ -725,6 +729,7 @@ async function asUser(command, wait) {
         USERNAME: account,
         GH_TOKEN: '',
         PROBE_PASSWORD: '',
+        PSModulePath: '',
       }).map(([name, value]) => `set "${name}=${value}"`),
       command,
       `echo %ERRORLEVEL%> "${done}"`,

@@ -20,15 +20,23 @@ export async function syntheticModel() {
     }
     const tools = (input.tools ?? []).map((tool) => tool.function?.name ?? tool.name);
     const messages = input.messages ?? [];
-    const after = messages.slice(messages.findLastIndex(({ role }) => role === 'user'));
-    const results = after
-      .filter(({ role }) => role === 'tool')
-      .map(({ content }) =>
-        typeof content === 'string' ? content : content.map(({ text }) => text).join(''),
-      );
-    const asked = JSON.stringify(messages.filter(({ role }) => role === 'user').at(-1) ?? '');
-    const wanted = /probe (\d+)/.exec(asked)?.[1];
-    seen.push({ at: Date.now(), tools, wanted, results });
+    const words = ({ content }) =>
+      typeof content === 'string' ? content : (content ?? []).map(({ text }) => text).join(' ');
+    const asking = messages.findLastIndex(
+      (message) => message.role === 'user' && /run probe \d+/.test(words(message)),
+    );
+    const after = asking < 0 ? [] : messages.slice(asking);
+    const results = after.filter(({ role }) => role === 'tool').map(words);
+    const wanted = asking < 0 ? undefined : /.*run probe (\d+)/s.exec(words(messages[asking]))[1];
+    seen.push({
+      at: Date.now(),
+      url: request.url,
+      tools,
+      wanted,
+      results,
+      roles: messages.map(({ role }) => role).join(' '),
+      last: messages.length ? words(messages.at(-1)).slice(0, 300) : undefined,
+    });
     const call = wanted && tools.includes('codemode') && !results.length;
     const code = `const probe = async (name, args) => { try { text(name + ': ' + JSON.stringify(await tools[name](args)).slice(0, 600)); } catch (error) { text(name + ' failed: ' + String(error?.message ?? error).slice(0, 600)); } };
 await probe('bash', { command: 'cat /workspace/probe-marker; echo command-${wanted}' });
