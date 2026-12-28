@@ -136,16 +136,10 @@ type TurnRow = {
 
 const jsonbText = (text: string) => toUSVString(text).replaceAll('\0', '\uFFFD');
 
-const jsonbValue = (value: unknown): unknown =>
-  typeof value === 'string'
-    ? jsonbText(value)
-    : Array.isArray(value)
-      ? value.map(jsonbValue)
-      : value && typeof value === 'object'
-        ? Object.fromEntries(
-            Object.entries(value).map(([key, item]) => [jsonbText(key), jsonbValue(item)]),
-          )
-        : value;
+const jsonbJson = (value: unknown) =>
+  JSON.stringify(value ?? null).replace(/\\(?:\\|u(?:0000|d[89a-f][0-9a-f]{2}))/g, (escape) =>
+    escape === '\\\\' ? escape : '\uFFFD',
+  );
 
 const notRun = (error: unknown) =>
   Boolean(error && typeof error === 'object' && (error as { notRun?: unknown }).notRun === true);
@@ -440,7 +434,7 @@ export async function createApprovals(
           ? chromeRequestArgs
           : [];
     const loose = ignored.length > 0;
-    let details = options.details ? JSON.stringify(options.details) : undefined;
+    let details = options.details ? jsonbJson(options.details) : undefined;
     turn = { ...turn };
     const allowed = options.allowed === true;
     let needsConfirmation = !allowed;
@@ -783,7 +777,7 @@ export async function createApprovals(
           return { [appConfirmation]: existing.question as string };
         }
         if (options.prepareConfirmation)
-          details = JSON.stringify({
+          details = jsonbJson({
             ...(details ? JSON.parse(details) : {}),
             ...(await options.prepareConfirmation()),
           });
@@ -1144,7 +1138,7 @@ export async function createApprovals(
         })
           .then((result) => ({
             status: 'completed' as const,
-            result: jsonbValue(JSON.parse(JSON.stringify(result ?? null))),
+            result: JSON.parse(jsonbJson(result)) as unknown,
           }))
           .catch((error: unknown) => ({
             status: notRun(error) ? ('expired' as const) : ('uncertain' as const),

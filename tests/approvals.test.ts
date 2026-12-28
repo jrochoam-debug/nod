@@ -2132,6 +2132,27 @@ test(
         },
       );
 
+      await t.test('a deeply nested outcome is saved completed', async (t) => {
+        t.after(() => {
+          executionResult = undefined;
+        });
+        let deep: unknown = 'Synthetic leaf \ud83d';
+        for (let level = 0; level < 3000; level++) deep = { level: [deep] };
+        const turn = await begin('Read the synthetic tree.');
+        const id = await propose(turn, 'GMAIL_SEND_EMAIL', email('deep@example.test'));
+        await finish(turn.turnId);
+        const confirmed = await confirm(id, true);
+        assert.ok(confirmed && 'turnId' in confirmed);
+        executionResult = () => deep;
+        const before = calls.length;
+        await execute(id);
+        assert.equal(calls.length, before + 1);
+        const saved = await stored(id);
+        assert.equal(saved.status, 'completed');
+        assert.match(JSON.stringify(saved.result), /"Synthetic leaf \uFFFD"/);
+        await finish(confirmed.turnId, 'succeeded');
+      });
+
       await t.test('confirmation details with cut emoji or a NUL are saved readable', async () => {
         const turn = await begin('Send the synthetic note.');
         const result = await approvals.request(
