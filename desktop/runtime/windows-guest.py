@@ -38,7 +38,7 @@ def ready():
         return False
 if not ready():
     with open('/var/log/nod-docker.log', 'ab') as log:
-        subprocess.Popen(['/usr/local/bin/dockerd', '--config-file=/etc/docker/daemon.json', '--host=unix:///var/run/docker.sock'], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        subprocess.Popen(['/usr/local/bin/dockerd', '--config-file=/etc/docker/daemon.json', '--host=unix:///var/run/docker.sock'], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, env={key: value for key, value in os.environ.items() if key != 'XDG_RUNTIME_DIR'})
 deadline = time.monotonic() + 300
 while time.monotonic() < deadline:
     if ready():
