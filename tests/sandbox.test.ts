@@ -1053,37 +1053,98 @@ test('a command Docker refuses before it starts names the reason, and the next c
     refuse = () => undefined;
     assert.equal((await helper.exec('echo again')).exitCode, 0);
     assert.equal((await main.exec('echo again')).exitCode, 0);
+    const launched = users.length;
+    refuse = (user) => (user === botUser ? `${oci}\n` : undefined);
+    await assert.rejects(helper.exec('echo after setup'), {
+      uncertain: false,
+      message: refused(oci),
+    });
+    assert.deepEqual(users.slice(launched), [botUser]);
+    refuse = () => undefined;
+    assert.equal((await helper.exec('echo recovered')).exitCode, 0);
     assert.equal(main.available?.(), true);
   } finally {
     await workspace.dispose();
   }
 
-  const split = runWorkspaceCommand({
-    container: 'nod-workspace-fixture',
-    threadId: 'fixture',
-    bot,
-    args: ['true'],
-    transportGraceMs: 0,
-    spawn: () => {
-      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
-      child.stdin = new PassThrough() as never;
-      child.stdout = new PassThrough() as never;
-      child.stderr = new PassThrough() as never;
-      child.kill = () => true;
-      setImmediate(() => {
-        child.stdout!.emit('data', 'OCI runtime exec fa');
-        setImmediate(() => {
-          child.stdout!.emit('data', 'iled: unable to start container process\n');
-          child.emit('close', 126);
-        });
-      });
-      return child;
-    },
-  });
-  await assert.rejects(split, {
+  const emit = (stdout: string[], stderr = '', code = 126) =>
+    runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      bot,
+      args: ['true'],
+      transportGraceMs: 0,
+      spawn: () => {
+        const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+        child.stdin = new PassThrough() as never;
+        child.stdout = new PassThrough() as never;
+        child.stderr = new PassThrough() as never;
+        child.kill = () => true;
+        const next = (index: number) =>
+          setImmediate(() => {
+            if (index < stdout.length) {
+              child.stdout!.emit('data', stdout[index]);
+              return next(index + 1);
+            }
+            if (stderr) child.stderr!.emit('data', stderr);
+            setImmediate(() => child.emit('close', code));
+          });
+        next(0);
+        return child;
+      },
+    });
+  await assert.rejects(emit(['OCI runtime exec fa', 'iled: unable to start container process\n']), {
     uncertain: false,
     message: refused('OCI runtime exec failed: unable to start container process'),
   });
+
+  const overlong = await emit([`OCI runtime exec failed: ${'x'.repeat(40_000)}\n`]).then(
+    () => assert.fail('The command should not run.'),
+    (error: Error) => error,
+  );
+  assert.equal(
+    overlong.message,
+    refused(`OCI runtime exec failed: ${'x'.repeat(299 - 'OCI runtime exec failed: '.length)}…`),
+  );
+
+  const reason = 'OSError: [Errno 28] No space left on device';
+  const traceback = `Traceback (most recent call last):\n${'  File "<string>", line 40, in output\n'.repeat(80)}${reason}\n`;
+  for (const [stdout, message] of [
+    [[], 'did not run: its command stream closed before the supervisor started'],
+    [
+      ['{"type":"ready"}\n'],
+      'did not stop safely: its command stream closed before the command confirmed it finished',
+    ],
+  ] as const) {
+    const failed = await emit([...stdout], traceback, 1).then(
+      () => assert.fail('The command should not finish.'),
+      (error: Error) => error,
+    );
+    assert.match(
+      failed.message,
+      new RegExp(
+        `^The workspace command ${message} \\(exit code 1: ….{250,}${reason.replace(/[[\]]/g, '\\$&')}\\)\\.$`,
+      ),
+    );
+  }
+
+  const output = Buffer.from('synthetic command output '.repeat(40)).toString('base64');
+  const midFrame = `{"type":"stdout","data":"${output}`;
+  for (const [stdout, message] of [
+    [
+      ['{"type":"ready"}\n', midFrame],
+      'its command stream closed before the command confirmed it finished (exit code 137)',
+    ],
+    [
+      ['{"type":"ready"}\n', `${midFrame}${'A'.repeat(40_000)}`],
+      'its supervisor sent an invalid response',
+    ],
+  ] as const) {
+    await assert.rejects(emit([...stdout], '', 137), {
+      uncertain: true,
+      message: `The workspace command did not stop safely: ${message}.`,
+    });
+  }
 });
 
 test('workspace command supervisor handles large requests and early cancellation cleanly', async () => {

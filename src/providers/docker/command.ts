@@ -347,15 +347,19 @@ const refusals: Array<[string, RegExp]> = [
   ['oci', /oci runtime|unable to start container process/i],
 ];
 
-function excerpt(text: string) {
+function excerpt(text: string, tail = false) {
   const line = redactSecretText(text)
     .replace(/[\s\p{Cc}]+/gu, ' ')
     .trim();
-  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
+  if (line.length <= 300) return line;
+  return tail ? `…${line.slice(-299)}` : `${line.slice(0, 299)}…`;
 }
 
 function described(reason: string, details: string[]) {
-  const shown = details.map(excerpt).filter(Boolean).join(': ');
+  const shown = details
+    .map((detail) => excerpt(detail))
+    .filter(Boolean)
+    .join(': ');
   return shown ? `${reason} (${shown})` : reason;
 }
 
@@ -785,7 +789,8 @@ function runSupervisedCommand(options: {
       clearTimeout(drain);
       options.signal?.removeEventListener('abort', cancel);
     };
-    let transportError = '';
+    let stderr = '';
+    const transportError = () => excerpt(stderr, true);
     const fail = (uncertain: boolean, message: string) => {
       if (settled) return;
       settled = true;
@@ -818,7 +823,7 @@ function runSupervisedCommand(options: {
         () =>
           unavailable(
             `it did not confirm it stopped within ${drainMs / 1000} seconds`,
-            transportError,
+            transportError(),
           ),
         drainMs,
       );
@@ -828,10 +833,11 @@ function runSupervisedCommand(options: {
     child.stdin.on('error', (error) => unavailable('its command stream failed', error.message));
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
-      transportError = (transportError + chunk).slice(-500);
+      stderr = (stderr + chunk).slice(-4000);
     });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
+      if (settled) return;
       incoming += chunk;
       for (let end = incoming.indexOf('\n'); end >= 0; end = incoming.indexOf('\n')) {
         const line = incoming.slice(0, end);
@@ -885,7 +891,7 @@ function runSupervisedCommand(options: {
           return unavailable(
             'its supervisor sent an invalid response',
             started ? '' : line,
-            transportError,
+            transportError(),
           );
         }
       }
@@ -893,7 +899,7 @@ function runSupervisedCommand(options: {
         unavailable(
           'its supervisor sent an invalid response',
           started ? '' : incoming,
-          transportError,
+          transportError(),
         );
     });
     child.on('close', (code) => {
@@ -905,7 +911,7 @@ function runSupervisedCommand(options: {
             : 'its command stream closed before the supervisor started',
           code === null ? '' : `exit code ${code}`,
           started ? '' : incoming,
-          transportError,
+          transportError(),
         );
       settled = true;
       cleanup();
