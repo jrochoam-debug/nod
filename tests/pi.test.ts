@@ -18436,7 +18436,7 @@ test('Google requests loosen tool schema loops of required fields while other pr
         required: ['next'],
       },
     },
-    required: ['label', 'broken', 'missing', 'encoded', 'anchored', 'scoped'],
+    required: ['label', 'broken', 'missing', 'encoded', 'anchored'],
     $defs: {
       label: { $anchor: 'label', type: 'string' },
       encoded: {
@@ -18449,6 +18449,18 @@ test('Google requests loosen tool schema loops of required fields while other pr
         type: 'object',
         properties: { next: { $ref: '#node' } },
         required: ['next'],
+      },
+    },
+  };
+  const filled = {
+    type: 'object',
+    properties: { list: { $ref: '#/$defs/list' }, pair: { $ref: '#/$defs/pair' } },
+    $defs: {
+      list: { type: 'array', items: { $ref: '#/$defs/list' }, minItems: 1 },
+      pair: {
+        type: 'array',
+        prefixItems: [{ $ref: '#/$defs/pair' }, { $ref: '#/$defs/pair' }],
+        minItems: 1,
       },
     },
   };
@@ -18471,7 +18483,7 @@ test('Google requests loosen tool schema loops of required fields while other pr
       ]),
     ),
   };
-  const before = structuredClone({ looped, open, nested, named, odd, chain });
+  const before = structuredClone({ looped, open, nested, named, filled, odd, chain });
   const context: Context = {
     tools: [{ name: 'nested', description: 'Synthetic.', parameters: nested as never }],
     messages: [
@@ -18482,6 +18494,7 @@ test('Google requests loosen tool schema loops of required fields while other pr
           { name: 'update_workflow', description: 'Synthetic.', parameters: looped as never },
           { name: 'tree', description: 'Synthetic.', parameters: open as never },
           { name: 'named', description: 'Synthetic.', parameters: named as never },
+          { name: 'filled', description: 'Synthetic.', parameters: filled as never },
           { name: 'odd', description: 'Synthetic.', parameters: odd as never },
           { name: 'chain', description: 'Synthetic.', parameters: chain as never },
         ],
@@ -18501,41 +18514,36 @@ test('Google requests loosen tool schema loops of required fields while other pr
     });
     return sent;
   };
-  const google = await request({
-    provider: 'google',
-    method: 'api_key',
-    effort: 'off',
-    read: async () => ({ type: 'api_key', key: 'AIzaFixtureLoopKey' }),
-    definition: {
-      choice: {
-        id: 'gemini-fixture',
-        name: 'gemini-fixture',
-        efforts: ['off'],
-        images: false,
-        contextWindow: 1_000_000,
+  const google = (api: 'google-generative-ai' | 'google-vertex') => {
+    const provider = api === 'google-vertex' ? api : 'google';
+    return request({
+      provider,
+      method: 'api_key',
+      effort: 'off',
+      read: async () => ({ type: 'api_key', key: 'AIzaFixtureLoopKey' }),
+      definition: {
+        choice: {
+          id: 'gemini-fixture',
+          name: 'gemini-fixture',
+          efforts: ['off'],
+          images: false,
+          contextWindow: 1_000_000,
+        },
+        spec: {
+          id: 'gemini-fixture',
+          name: 'gemini-fixture',
+          provider,
+          api,
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          reasoning: false,
+          input: ['text'],
+          contextWindow: 1_000_000,
+          maxTokens: 8192,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        },
       },
-      spec: {
-        id: 'gemini-fixture',
-        name: 'gemini-fixture',
-        provider: 'google',
-        api: 'google-generative-ai',
-        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        reasoning: false,
-        input: ['text'],
-        contextWindow: 1_000_000,
-        maxTokens: 8192,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      },
-    },
-  });
-  const declared = Object.fromEntries(
-    google.tools[0].functionDeclarations.map(
-      ({ name, parametersJsonSchema }: { name: string; parametersJsonSchema: unknown }) => [
-        name,
-        parametersJsonSchema,
-      ],
-    ),
-  );
+    });
+  };
   const loosened = structuredClone(before) as any;
   loosened.looped.$defs.__schema0.anyOf[4].additionalProperties = {};
   loosened.looped.$defs.link.properties.next = { description: 'Next link.' };
@@ -18543,18 +18551,32 @@ test('Google requests loosen tool schema loops of required fields while other pr
   loosened.named.$defs.encoded.properties.next = {};
   loosened.named.$defs.node.properties.next = {};
   loosened.named.properties.scoped.properties.next = {};
-  const opened = Object.keys(declared.chain.$defs).filter(
-    (key) => !declared.chain.$defs[key].properties.n.$ref,
-  );
-  assert.equal(opened.length, 1);
-  loosened.chain.$defs[opened[0]!].properties.n = {};
-  assert.deepEqual(declared.update_workflow, loosened.looped);
-  assert.deepEqual(declared.tree, before.open);
-  assert.deepEqual(declared.nested, loosened.nested);
-  assert.deepEqual(declared.named, loosened.named);
-  assert.deepEqual(declared.odd, before.odd);
-  assert.deepEqual(declared.chain, loosened.chain);
-  assert.deepEqual({ looped, open, nested, named, odd, chain }, before);
+  loosened.filled.$defs.list.items = {};
+  loosened.filled.$defs.pair.prefixItems[0] = {};
+  for (const api of ['google-generative-ai', 'google-vertex'] as const) {
+    const declared = Object.fromEntries(
+      (await google(api)).tools[0].functionDeclarations.map(
+        ({ name, parametersJsonSchema }: { name: string; parametersJsonSchema: unknown }) => [
+          name,
+          parametersJsonSchema,
+        ],
+      ),
+    );
+    const opened = Object.keys(declared.chain.$defs).filter(
+      (key) => !declared.chain.$defs[key].properties.n.$ref,
+    );
+    assert.equal(opened.length, 1);
+    const expected = structuredClone(loosened);
+    expected.chain.$defs[opened[0]!].properties.n = {};
+    assert.deepEqual(declared.update_workflow, expected.looped);
+    assert.deepEqual(declared.tree, before.open);
+    assert.deepEqual(declared.nested, expected.nested);
+    assert.deepEqual(declared.named, expected.named);
+    assert.deepEqual(declared.filled, expected.filled);
+    assert.deepEqual(declared.odd, before.odd);
+    assert.deepEqual(declared.chain, expected.chain);
+  }
+  assert.deepEqual({ looped, open, nested, named, filled, odd, chain }, before);
   const other = await request(smallContextAccess('compatible', 'fixture-gemini', 128_000));
   assert.deepEqual(
     Object.fromEntries(
@@ -18568,6 +18590,7 @@ test('Google requests loosen tool schema loops of required fields while other pr
       update_workflow: before.looped,
       tree: before.open,
       named: before.named,
+      filled: before.filled,
       odd: before.odd,
       chain: before.chain,
     },
