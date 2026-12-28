@@ -371,6 +371,10 @@ flows.storage = [
         `  ${target.path} has ${Math.round((await freeBytes(target.path)) / 1024 ** 2)} MB free again.`,
       );
       const last = await go('healed');
+      if (!usable(last)) {
+        await wsl(['--shutdown']);
+        await go('after wsl --shutdown');
+      }
       const named = [first, second].every(
         ({ code, action, reason }) =>
           code && (['choose-folder', 'free-space'].includes(action) || reason === 'no-space'),
@@ -382,6 +386,7 @@ flows.storage = [
           !named && 'no storage code',
           !amounts && 'the message has no drive and amounts',
           `after freeing: ${last.result}`,
+          attempts.length > 3 && `after wsl --shutdown: ${attempts.at(-1).result}`,
         ]
           .filter(Boolean)
           .join('; '),
@@ -389,6 +394,60 @@ flows.storage = [
       ];
     },
   })),
+  {
+    id: 'W11-fill-finished',
+    title: 'The drive of a finished computer fills up while Nod works, then space is freed',
+    run: async () => {
+      const target = await drive('R', { size: 30_720 });
+      const dataRoot = join(target.path, 'profile');
+      const block = join(target.path, 'filler.bin');
+      const name = distributionOf(dataRoot).slice(4);
+      const attempts = [];
+      const go = async (label, options) => {
+        attempts.push(await attempt('W11-fill-finished', label, { dataRoot, ...options }));
+        return attempts.at(-1);
+      };
+      const setup = await go('setup', { mark: true });
+      if (!usable(setup)) throw new Error('The setup on the second drive failed.');
+      await go('1', {
+        stay: true,
+        kill: async (seen) => {
+          if (!seen.some(({ kind }) => kind === 'ready')) return false;
+          await fill(block, 0.2 * GB);
+          log(
+            `  ${(await guest(dataRoot, `docker exec --user node nod-workspace-${name} sh -c 'head -c 1500000000 /dev/urandom > /workspace/synthetic; sync; ls -l /workspace' 2>&1 || true`, { timeout: 200_000 }).catch((error) => error.message)).replace(/\s+/g, ' ').slice(-400)}`,
+          );
+          return true;
+        },
+      });
+      const second = await go('2');
+      await rm(block, { force: true });
+      log(
+        `  ${target.path} has ${Math.round((await freeBytes(target.path)) / 1024 ** 2)} MB free again.`,
+      );
+      const third = await go('healed');
+      if (!usable(third)) {
+        await wsl(['--shutdown']);
+        await go('after wsl --shutdown');
+      }
+      const last = attempts.at(-1);
+      const lost = attempts.some(({ markers }) => Object.values(markers ?? {}).includes('missing'));
+      const named =
+        second.code &&
+        (['choose-folder', 'free-space'].includes(second.action) || second.reason === 'no-space');
+      return [
+        lost
+          ? 'data-lost'
+          : usable(second)
+            ? 'repaired'
+            : named && usable(third)
+              ? 'named'
+              : 'stuck',
+        `full drive: ${second.result} ${second.code ?? 'without a code'}; after freeing: ${third.result}; at the end: ${last.result}`,
+        attempts,
+      ];
+    },
+  },
 ];
 
 let old;
