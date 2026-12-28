@@ -1,12 +1,38 @@
 {
   "vm": [
-    { "name": "clean", "faults": "H4,K5,V8" },
-    { "name": "settings", "faults": "V1" },
-    { "name": "images", "faults": "V5" },
-    { "name": "store", "faults": "V6-config,V6-store,V6-volumes,V6-masked" },
-    { "name": "boot-files", "faults": "V4-once,V4-init" },
-    { "name": "boot-disk", "faults": "V4-superblock,V4-ssh" },
-    { "name": "host-space", "faults": "V3" },
+    {
+      "name": "clean",
+      "faults": "I1,H4,K5,V8"
+    },
+    {
+      "name": "settings",
+      "faults": "V1"
+    },
+    {
+      "name": "images",
+      "faults": "V5"
+    },
+    {
+      "name": "store",
+      "faults": "V6-config,V6-store,V6-volumes,V6-masked",
+      "minutes": 80
+    },
+    {
+      "name": "boot-files",
+      "faults": "V4-once,V4-init"
+    },
+    {
+      "name": "boot-disk",
+      "faults": "V4-superblock,V4-ssh,V4-error"
+    },
+    {
+      "name": "boot-experiment",
+      "faults": "X1"
+    },
+    {
+      "name": "host-space",
+      "faults": "V3"
+    },
     {
       "name": "kill-first",
       "faults": "K2-first-create,K2-first-boot,K2-first-storage,K2-first-load,K2-first-browser"
@@ -15,28 +41,86 @@
       "name": "kill-finished",
       "faults": "K2-boot,K2-storage,K2-browser,K2-idle-power,K2-idle-crash,V7"
     },
-    { "name": "download-a", "faults": "N1-offline,N1-403,N1-cut", "keepPack": "yes" },
-    { "name": "download-b", "faults": "N1-503,N1-stall", "keepPack": "yes" },
-    { "name": "update", "faults": "H5-old,V2", "old": "0.11.0" },
-    { "name": "legacy", "faults": "H5-legacy,C1", "old": "0.10.0" },
-    { "name": "slow", "faults": "S3", "old": "0.11.0", "minutes": 110 }
+    {
+      "name": "download-a",
+      "faults": "N1-offline,N1-403,N1-cut",
+      "keepPack": "yes"
+    },
+    {
+      "name": "download-b",
+      "faults": "N1-503,N1-stall",
+      "keepPack": "yes"
+    },
+    {
+      "name": "update",
+      "faults": "H5-old,V2",
+      "old": "0.11.0"
+    },
+    {
+      "name": "legacy",
+      "faults": "H5-legacy,C1",
+      "old": "0.10.0"
+    },
+    {
+      "name": "slow",
+      "faults": "S3",
+      "old": "0.11.0",
+      "minutes": 110
+    }
   ],
   "database": [
-    { "name": "database-linux", "os": "ubuntu-24.04" },
-    { "name": "database-mac", "os": "macos-15" },
-    { "name": "database-mac-intel", "os": "macos-15-intel" }
+    {
+      "name": "database-linux",
+      "os": "ubuntu-24.04"
+    },
+    {
+      "name": "database-mac",
+      "os": "macos-15"
+    },
+    {
+      "name": "database-mac-intel",
+      "os": "macos-15-intel"
+    }
   ],
   "mac": [
-    { "name": "mac-no-virtualization", "os": "macos-15", "arch": "arm64" },
-    { "name": "mac-intel-trial", "os": "macos-15-intel", "arch": "x64" }
+    {
+      "name": "mac-no-virtualization",
+      "os": "macos-15",
+      "arch": "arm64"
+    },
+    {
+      "name": "mac-intel-trial",
+      "os": "macos-15-intel",
+      "arch": "x64"
+    }
   ],
   "selfhost": [
-    { "name": "server-clean", "faults": "H9" },
-    { "name": "server-update-1", "faults": "P1-0.10.14", "old": "0.10.14" },
-    { "name": "server-update-2", "faults": "P1-0.11.1", "old": "0.11.1" },
-    { "name": "server-userns", "faults": "P2-userns" },
-    { "name": "server-container", "faults": "P2-container" },
-    { "name": "server-rootless", "faults": "P2-rootless" },
+    {
+      "name": "server-clean",
+      "faults": "H9"
+    },
+    {
+      "name": "server-update-1",
+      "faults": "P1-0.10.14",
+      "old": "0.10.14"
+    },
+    {
+      "name": "server-update-2",
+      "faults": "P1-0.11.1",
+      "old": "0.11.1"
+    },
+    {
+      "name": "server-userns",
+      "faults": "P2-userns"
+    },
+    {
+      "name": "server-container",
+      "faults": "P2-container"
+    },
+    {
+      "name": "server-rootless",
+      "faults": "P2-rootless"
+    },
     {
       "name": "server-restart-28",
       "faults": "P3-restart,P3-daemon-killed,P3-stop-start,P3-crash*"
@@ -46,9 +130,21 @@
       "faults": "P3-restart,P3-daemon-killed,P3-stop-start,P3-crash*",
       "docker": "29"
     },
-    { "name": "server-kill", "faults": "P3-kill*" },
-    { "name": "server-settings", "faults": "P4-password,P4-port" },
-    { "name": "server-disk", "faults": "P4-disk" },
-    { "name": "server-docker24", "faults": "P4-docker24" }
+    {
+      "name": "server-kill",
+      "faults": "P3-kill*"
+    },
+    {
+      "name": "server-settings",
+      "faults": "P4-password,P4-port"
+    },
+    {
+      "name": "server-disk",
+      "faults": "P4-disk"
+    },
+    {
+      "name": "server-docker24",
+      "faults": "P4-docker24"
+    }
   ]
 }

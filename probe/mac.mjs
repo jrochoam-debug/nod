@@ -32,7 +32,6 @@ const instances = async () => {
 const logs = async () =>
   sh(
     `for f in ${home}/.nod-desktop/*/nod/{ha.stderr.log,serial*.log}; do [ -f "$f" ] && { echo "== $(basename "$f")"; tail -c 1500 "$f"; }; done; true`,
-    { shell: '/bin/bash' },
   ).catch((error) => error.message);
 const timeline = (events) => {
   const marks = {};

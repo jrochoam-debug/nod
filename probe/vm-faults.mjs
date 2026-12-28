@@ -2,6 +2,7 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:net';
 import { limited, log, pick, root, same, sh } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -16,15 +17,21 @@ ${docker} image rm -f $(${docker} image ls -q --no-trunc | sort -u) >/dev/null
 sync; fstrim / || true`;
 const state = (ctx) => join(ctx.control, 'state.json');
 const lima = async (ctx) => join(await ctx.instance(), 'lima.yaml');
-const session = async (ctx, script) => {
+const session = async (ctx, script, power = false) => {
   const app = ctx.app('inject');
   const ready = await app.outcome();
   if (ready.type !== 'ready')
     throw new Error(`The computer was not ready before the fault: ${JSON.stringify(pick(ready))}`);
-  await ctx.guest(script);
-  await app.close();
+  log({ injected: (await ctx.guest(script)).slice(-600) });
+  if (!power) await app.close();
   await ctx.powerLoss();
 };
+const filesystemError = `
+device=$(basename $(findmnt -no SOURCE /))
+bash -c 'exec 9>/var/tmp/probe-open; rm /var/tmp/probe-open; echo held >&9; exec sleep 300' >/dev/null 2>&1 </dev/null &
+sleep 1; sync
+echo 1 > /sys/fs/ext4/$device/trigger_fs_error || true
+sleep 1; grep ' / ' /proc/mounts; dmesg | grep EXT4 | tail -3`;
 const space = (event) =>
   Boolean(event.code) && (event.reason === 'no-space' || /STORAGE|SPACE|DISK/.test(event.code));
 const network = (kind, failures) => async (ctx) => ({
@@ -186,6 +193,13 @@ export const faults = [
       ctx.offline(
         'for unit in ssh.service ssh.socket systemd-networkd.service systemd-networkd.socket; do ln -sf /dev/null $G/etc/systemd/system/$unit; done',
       ),
+  },
+  {
+    id: 'V4-error',
+    row: 'V4',
+    fault: 'filesystem error made the guest root read-only, then the computer stopped',
+    reopen: false,
+    inject: (ctx) => session(ctx, filesystemError, true),
   },
   {
     id: 'V4-once',
@@ -567,7 +581,138 @@ const lostWhileRunning = (break_, probe) => async (ctx) => {
   };
 };
 
+const watcher = (port) => `
+cat > $G/usr/local/bin/probe-watch <<'WATCH'
+#!/bin/bash
+while :; do
+  read -r up _ < /proc/uptime
+  pid=$(pgrep -f '^/usr/bin/sleep infinity' | head -1)
+  rules=$(iptables -S 2>/dev/null | grep -cE -- '-A DOCKER-USER -i nod-(workspace|browser) -j NOD-WORKLOADS|-A INPUT -i nod-(workspace|browser) -j DROP')
+  reached=-
+  if [ -n "$pid" ]; then
+    reached=no
+    nsenter -t $pid -n timeout 1 bash -c '</dev/tcp/192.168.5.2/${port}' 2>/dev/null && reached=yes
+  fi
+  echo "$up \${pid:-0} $rules $reached" >> /run/probe-watch
+  sleep 0.1
+done
+WATCH
+chmod 755 $G/usr/local/bin/probe-watch
+cat > $G/etc/systemd/system/probe-watch.service <<'UNIT'
+[Unit]
+DefaultDependencies=no
+After=local-fs.target
+[Service]
+ExecStart=/usr/local/bin/probe-watch
+UNIT
+mkdir -p $G/etc/systemd/system/sysinit.target.wants
+ln -sf ../probe-watch.service $G/etc/systemd/system/sysinit.target.wants/probe-watch.service`;
+
+async function rulesAtBoot(ctx) {
+  const started = Date.now();
+  let connections = 0;
+  const listener = createServer((socket) => {
+    connections++;
+    socket.destroy();
+  });
+  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
+  await ctx.offline(watcher(listener.address().port));
+  const app = ctx.app('rules-at-boot');
+  const outcome = await app.outcome();
+  await delay(3000);
+  const rows = (await ctx.guest('cat /run/probe-watch')).split('\n').map((line) => line.split(' '));
+  await app.close();
+  listener.close();
+  const open = rows.filter(([, pid, rules]) => pid !== '0' && Number(rules) < 4);
+  const reached = rows.filter((row) => row[3] === 'yes');
+  return {
+    result: outcome.type === 'ready' && !open.length && !reached.length ? 'repaired' : 'stuck',
+    seconds: Math.round((Date.now() - started) / 1000),
+    looks: rows.length,
+    workspaceRunningWithoutRules: open.length
+      ? `${open[0][0]} s to ${open.at(-1)[0]} s after boot`
+      : 'never',
+    workspaceReachedTheHost: reached.length
+      ? `${reached.length} times, ${reached[0][0]} s to ${reached.at(-1)[0]} s after boot`
+      : 'never',
+    connectionsOnTheHost: connections,
+    attempts: [pick(outcome)],
+  };
+}
+
+async function repairs(ctx, { timeline }) {
+  const started = Date.now();
+  await session(ctx, filesystemError, true);
+  await ctx.save('damaged');
+  const seen = [
+    {
+      state: (
+        await ctx.offline(
+          'dumpe2fs -h $PART 2>/dev/null | grep -E "state|features|error"; cat /dev/null',
+          { mount: false },
+        )
+      ).replace(/\s+/g, ' '),
+    },
+  ];
+  const ways = {
+    nothing: undefined,
+    'e2fsck -fy on the disk': [
+      'e2fsck -fy $PART >/tmp/fsck.log 2>&1 || true; tail -6 /tmp/fsck.log; rm /tmp/fsck.log',
+      { mount: false },
+    ],
+    'kernel started with rw instead of ro': [
+      `mount $BOOT $G; grep -c ' ro ' $G/grub/grub.cfg; sed -i 's/ ro / rw /' $G/grub/grub.cfg`,
+      { mount: false },
+    ],
+    'mounted read-write once by another kernel': ['ls $G | head -3; dmesg | grep EXT4 | tail -3'],
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    await ctx.restore('damaged');
+    const output = way
+      ? await ctx
+          .offline(...way)
+          .catch((error) => `failed: ${error.message.slice(-200)} ${error.stderr ?? ''}`)
+      : undefined;
+    const app = ctx.app(name);
+    const outcome = await app.outcome();
+    const markers =
+      outcome.type === 'ready' ? await app.send('check', { value: ctx.marker }) : undefined;
+    seen.push({
+      repair: name,
+      output: output?.slice(-500),
+      ...pick(outcome),
+      markers,
+      writable:
+        outcome.type === 'ready'
+          ? await ctx
+              .guest(`grep ' / ' /proc/mounts; dmesg | grep EXT4 | tail -4`)
+              .catch((error) => error.message)
+          : undefined,
+    });
+    log(seen.at(-1));
+    await app.close();
+  }
+  return {
+    result: 'not-run',
+    note: 'an experiment about possible repairs, not a fault',
+    seconds: Math.round((Date.now() - started) / 1000),
+    attempts: seen,
+  };
+}
+
 export const special = [
+  {
+    id: 'I1',
+    row: 'I1',
+    fault: 'none: containers of a finished computer start with the guest',
+    run: rulesAtBoot,
+  },
+  {
+    id: 'X1',
+    row: 'X1',
+    fault: 'filesystem error with an open deleted file, then different repairs',
+    run: repairs,
+  },
   {
     id: 'H4',
     row: 'H4',

@@ -66,7 +66,7 @@ export const ctx = {
       timeout,
     });
   },
-  async offline(script, disk, readOnly = false) {
+  async offline(script, { disk, readOnly = false, mount = true } = {}) {
     disk ??= join(await this.instance(), 'disk');
     return root(`
 G=/mnt/probe-guest; mkdir -p $G
@@ -80,7 +80,8 @@ fi
 trap 'umount $G 2>/dev/null || true; release' EXIT
 partprobe $DEVICE 2>/dev/null || true; udevadm settle
 PART=$(lsblk -lnpbo NAME,SIZE,TYPE $DEVICE | awk '$3=="part"' | sort -k2 -n | tail -1 | cut -d' ' -f1)
-mount ${readOnly ? '-o ro,noload' : ''} $PART $G
+BOOT=$(lsblk -lnpbo NAME,SIZE,TYPE $DEVICE | awk '$3=="part"' | sort -k2 -n | tail -2 | head -1 | cut -d' ' -f1)
+${mount ? `mount ${readOnly ? '-o ro,noload' : ''} $PART $G` : ''}
 ${script}
 sync
 `);
@@ -125,8 +126,7 @@ sync
       if (
         (await this.offline(
           `cat $G/var/lib/docker/volumes/nod-workspace-*/_data/probe-marker 2>/dev/null || true`,
-          disk,
-          true,
+          { disk, readOnly: true },
         ).catch((error) => `error ${error.message.slice(-80)}`)) === marker
       )
         found.push(disk.replace(volume, ''));
