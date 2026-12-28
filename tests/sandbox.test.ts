@@ -1420,7 +1420,7 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
       assert.equal(
         await run(
           bot,
-          'printf "a,b\\n1,2\\n" > in.csv && { timeout 120 soffice --headless --convert-to xlsx in.csv && timeout 120 soffice --headless --convert-to csv --outdir back in.xlsx; } > soffice.log 2>&1 || { cat soffice.log; exit 1; }; cat back/in.csv',
+          'cd "$HOME/.." && printf "a,b\\n1,2\\n" > in.csv && { timeout 120 soffice --headless --convert-to xlsx in.csv && timeout 120 soffice --headless --convert-to csv --outdir back in.xlsx; } > soffice.log 2>&1 || { cat soffice.log; exit 1; }; cat back/in.csv',
         ),
         'a,b\n1,2',
       );
