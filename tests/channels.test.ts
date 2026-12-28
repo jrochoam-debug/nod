@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { fork } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -2835,11 +2836,48 @@ test('an OpenAI voice reply that fails, stops early or is cancelled gives no aud
     controller.abort(new Error('Synthetic stop'));
   };
   await assert.rejects(speak(controller.signal), /Synthetic stop/);
+  respond = (_request, send) =>
+    send({
+      type: 'response.done',
+      response: {
+        status: 'completed',
+        usage: {
+          input_tokens: 100,
+          output_tokens: 10,
+          output_token_details: { audio_tokens: 0 },
+        },
+      },
+    });
+  await assert.rejects(speak());
   while (realtime.sockets.size) await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(
     usage.map(({ status }) => status),
-    ['failed', 'failed', 'failed', 'cancelled'],
+    ['failed', 'failed', 'failed', 'cancelled', 'failed'],
   );
+  assert.equal(usage[4].costUsd, 0.000084);
+});
+
+test('an OpenAI voice reply can last ten minutes and is refused past that', async (t) => {
+  t.mock.method(createRequire(import.meta.url)('opusscript').prototype, 'encode', () =>
+    Buffer.alloc(1),
+  );
+  const minute = {
+    type: 'response.output_audio.delta',
+    delta: Buffer.alloc(24_000 * 60 * 2).toString('base64'),
+  };
+  const sample = { ...minute, delta: Buffer.alloc(2).toString('base64') };
+  let past = false;
+  const realtime = await fakeRealtime((_request, send) => {
+    for (let index = 0; index < 10; index++) send(minute);
+    if (past) send(sample);
+    send({ type: 'response.done', response: { status: 'completed' } });
+  });
+  t.after(() => realtime.close());
+  const provider = createOpenAISpeechProvider({ connection: { key: 'fixture-never-live' } });
+  assert.ok((await provider.synthesize('Synthetic long reply.')).bytes.length);
+  past = true;
+  await assert.rejects(provider.synthesize('Synthetic longer reply.'), /too large/);
+  while (realtime.sockets.size) await new Promise((resolve) => setImmediate(resolve));
 });
 
 test('speech honors the selected OpenAI voice and refuses voices from another engine before requesting audio', async (t) => {
