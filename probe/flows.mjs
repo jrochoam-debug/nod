@@ -1,5 +1,6 @@
 import {
   attempt,
+  delay,
   disk,
   distributionOf,
   engine,
@@ -54,6 +55,14 @@ const discard = async (dataRoot) => {
   await stopEverything();
   await quiet(wsl(['--unregister', distributionOf(dataRoot)]));
   await rm(dataRoot, { recursive: true, force: true, maxRetries: 5 });
+  await delay(3000);
+  const free = async () => `${Math.round((await freeBytes(`${dataRoot.slice(0, 2)}\\`)) / GB)} GB`;
+  const before = await free();
+  await restartService();
+  await delay(3000);
+  log(
+    `  Removed ${existsSync(dataRoot) ? 'incompletely' : 'the old profile'}: ${before} free, ${await free()} after a restart of the WSL service.`,
+  );
 };
 const usable = (value, keep = both) =>
   value?.result === 'ready' && keep.every((name) => value.markers?.[name] === 'present');
