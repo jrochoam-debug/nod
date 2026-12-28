@@ -218,12 +218,16 @@ async function prepare(options, onComputerStart, progress = {}) {
   saved.stopExecutableSha256 = await retainStopExecutable(lima, controlRoot);
   const saveState = async () => {
     const temporaryState = `${configPath}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(temporaryState, JSON.stringify(saved), {
-      mode: 0o600,
-      flag: 'wx',
-      flush: true,
-    });
-    await rename(temporaryState, configPath);
+    try {
+      await writeFile(temporaryState, JSON.stringify(saved), {
+        mode: 0o600,
+        flag: 'wx',
+        flush: true,
+      });
+      await rename(temporaryState, configPath);
+    } finally {
+      await rm(temporaryState, { force: true });
+    }
   };
   await saveState();
   const vm = 'nod';
@@ -550,32 +554,95 @@ function computerHome(root, generation) {
   return join(homedir(), '.nod-desktop', hash.digest('hex').slice(0, 12));
 }
 
+const validPort = (port) => Number.isInteger(port) && port >= 1 && port <= 65535;
+const validSecret = (value) => /^[a-f0-9]{64}$/.test(value);
+
 async function readComputerState(root) {
-  let state;
+  let text;
   try {
-    state = JSON.parse(await readFile(join(root, 'desktop-runtime/state.json'), 'utf8'));
+    text = await readFile(join(root, 'desktop-runtime/state.json'), 'utf8');
   } catch (error) {
     if (error.code === 'ENOENT') return;
-    throw new Error('The Nod local computer configuration needs recovery.');
+    throw new Error(
+      `Nod could not read its private computer configuration (${error.code || error.message}).`,
+      { cause: error },
+    );
   }
-  if (state?.version !== 1 || state.limaHome !== computerHome(root, state.generation))
+  let state;
+  try {
+    state = JSON.parse(text);
+  } catch {}
+  if (state === null || typeof state !== 'object') state = {};
+  if (
+    (state.version !== undefined && state.version !== 1) ||
+    (typeof state.limaHome === 'string' && state.limaHome !== computerHome(root, state.generation))
+  )
     throw new Error('The Nod computer identity changed.');
-  return state;
+  if (
+    state.version === 1 &&
+    typeof state.limaHome === 'string' &&
+    validPort(state.port) &&
+    validSecret(state.password) &&
+    (state.initializing === undefined || typeof state.initializing === 'boolean')
+  )
+    return state;
+  let { limaHome, generation } = state;
+  if (typeof limaHome !== 'string') {
+    limaHome = computerHome(root);
+    generation = undefined;
+    const homes = join(homedir(), '.nod-desktop');
+    const names = await readdir(homes).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return [];
+    });
+    if (names.some((name) => /^[a-f0-9]{12}$/.test(name) && join(homes, name) !== limaHome))
+      throw new Error(
+        'The Nod local computer configuration is damaged, and Nod can’t tell which of the private computers on this device belongs to this profile.',
+      );
+  }
+  return {
+    version: 1,
+    generation,
+    limaHome,
+    ...(validPort(state.port) && { port: state.port }),
+    ...(validSecret(state.password) && { password: state.password }),
+    ...(validSecret(state.stopExecutableSha256) && {
+      stopExecutableSha256: state.stopExecutableSha256,
+    }),
+    damaged: text,
+  };
 }
 
 async function prepareComputerState(root, pendingMove) {
   const saved = await readComputerState(root);
-  if (saved) {
-    if (
-      !Number.isInteger(saved.port) ||
-      saved.port < 1 ||
-      saved.port > 65535 ||
-      (saved.initializing !== undefined && typeof saved.initializing !== 'boolean') ||
-      !/^[a-f0-9]{64}$/.test(saved.password)
-    )
-      throw new Error('The Nod local computer configuration needs recovery.');
-    return saved;
+  if (saved?.damaged !== undefined) {
+    const { damaged, ...state } = saved;
+    const computer = await lstat(join(state.limaHome, 'nod')).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (computer && state.password === undefined && pendingMove !== false)
+      throw new Error(
+        'The Nod local computer configuration is damaged, and Nod can’t rebuild it while your saved data still needs to move out of the private computer.',
+      );
+    const configured = await readFile(join(state.limaHome, 'nod/lima.yaml'), 'utf8').then(
+      (text) => JSON.parse(text)?.portForwards?.find((item) => item?.guestPort === 54329)?.hostPort,
+      () => undefined,
+    );
+    await writeFile(
+      join(
+        root,
+        `desktop-runtime/state.json.damaged-${new Date().toISOString().replaceAll(':', '-')}`,
+      ),
+      damaged,
+      { mode: 0o600, flag: 'wx', flush: true },
+    );
+    return {
+      ...state,
+      port: state.port ?? (validPort(configured) ? configured : await availablePort()),
+      password: state.password ?? randomBytes(32).toString('hex'),
+    };
   }
+  if (saved) return saved;
   let generation;
   let limaHome = computerHome(root);
   const previous = await lstat(join(limaHome, 'nod')).catch((error) => {
@@ -1160,14 +1227,14 @@ export function prepareRuntime(options) {
 }
 
 export async function replaceComputer({ dataRoot }) {
-  const configPath = join(dataRoot, 'desktop-runtime', 'state.json');
-  let saved;
-  try {
-    saved = JSON.parse(await readFile(configPath, 'utf8'));
-  } catch {
-    throw new Error('The Nod local computer configuration needs recovery.');
-  }
-  if (saved?.version !== 1) throw new Error('The Nod local computer configuration needs recovery.');
+  const root = resolve(dataRoot);
+  const configPath = join(root, 'desktop-runtime', 'state.json');
+  const saved = await readComputerState(root);
+  if (saved?.damaged !== undefined)
+    throw new Error(
+      'Nod must rebuild its private computer configuration before it can reset the computer. Select Try again.',
+    );
+  if (!saved) throw new Error('Nod could not find its private computer configuration.');
   saved.initializing = true;
   const temporary = `${configPath}.${randomBytes(6).toString('hex')}.tmp`;
   try {

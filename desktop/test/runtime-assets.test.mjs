@@ -4312,6 +4312,7 @@ test('a damaged computer configuration is rebuilt from the computer on disk with
     {
       name: 'missing location',
       content: () => JSON.stringify({ version: 1, port: 54329, password }),
+      port: 54329,
     },
     {
       name: 'valid file',
@@ -5268,6 +5269,7 @@ test('native runtime can stop after the streaming runtime pack is removed', asyn
       createHash,
       access,
       readFile,
+      readdir,
       fileHash: async (path) =>
         createHash('sha256')
           .update(await readFile(path))
@@ -5328,6 +5330,13 @@ test('native runtime can stop after the streaming runtime pack is removed', asyn
     assert.match(error.cause.message, /identity changed/);
     return true;
   });
+  await writeFile(join(controlRoot, 'state.json'), '');
+  await assert.rejects(stop({ dataRoot, resourcesPath: root }), (error) => {
+    assert.equal(error.code, 'NOD_RUNTIME_STOP_FAILED');
+    assert.match(error.cause.message, /could not find/);
+    return true;
+  });
+  assert.equal(lookups, 2);
 });
 
 test('a failed computer start stops a computer that may be running, and quit retries a failed stop', async () => {
