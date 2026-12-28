@@ -1,0 +1,218 @@
+name: Startup probe (Linux, Mac, server)
+on:
+  push:
+    branches: [probe/startup-linux]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: probe-startup-linux
+  cancel-in-progress: true
+env:
+  GH_TOKEN: ${{ github.token }}
+  PROBE_PACK_VERSION: '0.11.4'
+  PROBE_OUTPUT: ${{ github.workspace }}/output
+  PROBE_SUBJECT_DIR: ${{ github.workspace }}/subject
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      subject: ${{ steps.plan.outputs.subject }}
+      vm: ${{ steps.plan.outputs.vm }}
+      database: ${{ steps.plan.outputs.database }}
+      mac: ${{ steps.plan.outputs.mac }}
+      selfhost: ${{ steps.plan.outputs.selfhost }}
+      bundles: ${{ steps.plan.outputs.bundles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - id: plan
+        run: node probe/plan.mjs
+  vm:
+    needs: plan
+    if: needs.plan.outputs.vm != '[]'
+    name: VM ${{ matrix.group.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.group.minutes || 60 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.vm) }}
+    env:
+      PROBE_FAULTS: ${{ matrix.group.faults }}
+      PROBE_OLD_VERSION: ${{ matrix.group.old }}
+      PROBE_KEEP_PACK: ${{ matrix.group.keepPack }}
+      PROBE_OLD_CODE_DIR: ${{ github.workspace }}/old
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          { ref: '${{ needs.plan.outputs.subject }}', path: subject, persist-credentials: false }
+      - if: matrix.group.old
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: 'nod-v${{ matrix.group.old }}', path: old, persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with: { package_json_file: subject/package.json }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: '24.21.0', package-manager-cache: false }
+      - name: Prepare the runner
+        run: bash probe/setup-vm.sh
+      - name: Install the code under test
+        run: |
+          for code in subject ${{ matrix.group.old && 'old' }}; do
+            (cd $code && pnpm install --frozen-lockfile --silent && if [ -f desktop/scripts/postgres-binaries.mjs ]; then node desktop/scripts/postgres-binaries.mjs; fi)
+          done
+      - name: Run the faults
+        run: node probe/vm.mjs
+      - name: Show the results
+        if: always()
+        run: cat output/results.jsonl || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: 'results-${{ matrix.group.name }}', path: output, retention-days: 7 }
+  database:
+    needs: plan
+    if: needs.plan.outputs.database != '[]'
+    name: ${{ matrix.group.name }}
+    runs-on: ${{ matrix.group.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.database) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          { ref: '${{ needs.plan.outputs.subject }}', path: subject, persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with: { package_json_file: subject/package.json }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: '24.21.0', package-manager-cache: false }
+      - run: cd subject && pnpm install --frozen-lockfile --silent && node desktop/scripts/postgres-binaries.mjs
+      - name: Run the faults
+        run: PROBE_WORK=$HOME/probe-work node probe/db.mjs
+      - name: Run the repository's own host database tests
+        if: always()
+        run: cd subject && pnpm exec tsx --test tests/desktop-database.test.ts 2>&1 | tee ../output/host-database-tests.txt
+      - name: Show the results
+        if: always()
+        run: cat output/results.jsonl || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: 'results-${{ matrix.group.name }}', path: output, retention-days: 7 }
+  mac:
+    needs: plan
+    if: needs.plan.outputs.mac != '[]'
+    name: ${{ matrix.group.name }}
+    runs-on: ${{ matrix.group.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.mac) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          { ref: '${{ needs.plan.outputs.subject }}', path: subject, persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with: { package_json_file: subject/package.json }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: '24.21.0', package-manager-cache: false }
+      - run: cd subject && pnpm install --frozen-lockfile --silent && node desktop/scripts/postgres-binaries.mjs
+      - name: Fetch the runtime pack
+        run: |
+          mkdir -p "$HOME/a"
+          gh release download "nod-v$PROBE_PACK_VERSION" --repo n8n-io/nod --pattern 'nod-Runtime-darwin-${{ matrix.group.arch }}-*.tar.gz' --output - | tar -xz -C "$HOME/a"
+          df -h / | cat
+      - name: Run the faults
+        run: PROBE_ASSETS=$HOME/a PROBE_WORK=$HOME/p node probe/mac.mjs
+      - name: Show the results
+        if: always()
+        run: cat output/results.jsonl || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: 'results-${{ matrix.group.name }}', path: output, retention-days: 7 }
+  bundle:
+    needs: plan
+    if: needs.plan.outputs.bundles != '[]'
+    name: Server bundle ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.bundles) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.version == 'subject' && needs.plan.outputs.subject || format('nod-v{0}', matrix.version) }}
+          path: source
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with: { package_json_file: source/package.json }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: '24.21.0', package-manager-cache: false }
+      - name: Find or build the bundle
+        run: bash probe/bundle.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bundle-${{ matrix.version }}
+          path: bundle.tar
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+  selfhost:
+    needs: [plan, bundle]
+    if: needs.plan.outputs.selfhost != '[]'
+    name: ${{ matrix.group.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.selfhost) }}
+    env:
+      PROBE_FAULTS: ${{ matrix.group.faults }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: '24.21.0', package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: { name: bundle-subject, path: bundles/subject }
+      - if: matrix.group.old
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: { name: 'bundle-${{ matrix.group.old }}', path: 'bundles/${{ matrix.group.old }}' }
+      - name: Prepare the server
+        run: |
+          sudo mkdir -p /opt/probe-bundles && sudo chown "$USER" /opt/probe-bundles
+          for path in bundles/*/; do
+            name=$(basename "$path"); mkdir -p "/opt/probe-bundles/$name"
+            tar -xf "$path/bundle.tar" -C "/opt/probe-bundles/$name" --strip-components=1; rm -rf "$path"
+          done
+          ls -l /opt/probe-bundles/*
+          if [ -n "${{ matrix.group.docker }}" ]; then
+            curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/probe-docker.asc >/dev/null
+            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/probe-docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/probe-docker.list
+            sudo apt-get update -qq
+            version=$(apt-cache madison docker-ce | awk '{print $3}' | grep '^5:${{ matrix.group.docker }}\.' | head -1)
+            sudo apt-get install -y -qq --allow-downgrades "docker-ce=$version" "docker-ce-cli=$version" containerd.io docker-compose-plugin >/dev/null
+          fi
+          docker version; docker compose version; df -h / | cat
+      - name: Run the faults
+        run: node probe/selfhost.mjs
+      - name: Show the results
+        if: always()
+        run: cat output/results.jsonl || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: 'results-${{ matrix.group.name }}', path: output, retention-days: 7 }
