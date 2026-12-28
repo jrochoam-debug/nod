@@ -195,7 +195,12 @@ for (const fault of faults) {
   const started = Date.now();
   let value;
   try {
-    const [result, note, attempts] = await run(fault);
+    const [result, note, attempts] = await Promise.race([
+      run(fault),
+      delay(45 * 60_000, undefined, { ref: false }).then(() => {
+        throw new Error('The harness gave this fault up after 45 minutes.');
+      }),
+    ]);
     value = {
       result,
       note: note || undefined,

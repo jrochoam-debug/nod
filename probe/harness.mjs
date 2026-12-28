@@ -32,6 +32,11 @@ const files = join(root, 'attempts');
 
 export function sh(command, args = [], { input, timeout = 300_000, env, allow } = {}) {
   return new Promise((accept, reject) => {
+    const guard = setTimeout(() => {
+      child.kill();
+      for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
+      reject(new Error(`${basename(command)} ${args.join(' ').slice(0, 200)} did not end.`));
+    }, timeout + 15_000);
     const child = execFile(
       command,
       args,
@@ -43,6 +48,7 @@ export function sh(command, args = [], { input, timeout = 300_000, env, allow } 
         encoding: 'buffer',
       },
       (error, stdout, stderr) => {
+        clearTimeout(guard);
         const output = `${stdout}${stderr}`.replaceAll('\0', '').trim();
         if (error && !allow?.(error.code))
           reject(
