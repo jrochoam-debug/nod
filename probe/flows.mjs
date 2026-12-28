@@ -5,6 +5,7 @@ import {
   engine,
   existsSync,
   fill,
+  freeBytes,
   guest,
   join,
   log,
@@ -353,6 +354,9 @@ flows.storage = [
       });
       const second = await go('2');
       await rm(block, { force: true });
+      log(
+        `  ${target.path} has ${Math.round((await freeBytes(target.path)) / 1024 ** 2)} MB free again.`,
+      );
       const last = await go('healed');
       const named = [first, second].every(
         ({ code, action, reason }) =>

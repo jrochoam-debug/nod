@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { truncate } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -379,9 +380,36 @@ ls /var/lib/docker`),
       keep: ['database'],
       limit: 700_000,
       inject: () => inGuest(`${startDocker}\n${stopDocker}\nrm -rf /var/lib/docker/*`),
+      reset: true,
+      verify: ({ last }) =>
+        last.markers?.workspace === 'missing' &&
+        !last.reset &&
+        'the workspace files are gone and Nod starts with an empty workspace without a word',
     },
     {
-      id: 'V6-read-only',
+      id: 'V6-wslg',
+      title: 'The WSLg folder that WSL names in XDG_RUNTIME_DIR is missing when Docker starts',
+      keep: both,
+      limit: 700_000,
+      inject: async (context) => {
+        await wsl(['--terminate', distributionOf(main)]);
+        context.keeper = spawn(
+          join(system32, 'wsl.exe'),
+          ['-d', distributionOf(main), '-u', 'root', '--exec', 'sleep', '3600'],
+          { stdio: 'ignore', windowsHide: true },
+        );
+        await delay(8000);
+        log(
+          `  ${await guest(main, 'echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"; ls -d /mnt/wslg/runtime-dir; umount -l /mnt/wslg; ls -a /mnt/wslg; pgrep -x dockerd || true')}`,
+        );
+      },
+      heal: async (context) => {
+        context.keeper.kill();
+        await wsl(['--shutdown']);
+      },
+    },
+    {
+      id: 'V6-full',
       title: 'The guest disk is full',
       keep: both,
       limit: 700_000,

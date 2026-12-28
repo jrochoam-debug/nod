@@ -30,7 +30,7 @@ utilityProcess.fork = (file, args, options) => {
         '-Command',
         `$s=New-Object Net.Sockets.Socket('InterNetwork','Stream','Tcp'); $out=New-Object byte[] 16; $null=$s.IOControl(-1744830364,[byte[]](${port >> 8},${port & 255},1,0),$out); try { $l=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,${port}); $l.Start(); $l.Stop(); $r='not blocked' } catch { $r=$_.Exception.InnerException.SocketErrorCode }; [IO.File]::WriteAllText('${file}',\"$r $([BitConverter]::ToString($out))\"); Start-Sleep -Seconds 1800`,
       ],
-      { detached: true, stdio: 'ignore', windowsHide: true },
+      { stdio: 'ignore', windowsHide: true },
     ).unref();
     const end = Date.now() + 40_000;
     while (!existsSync(file) && Date.now() < end)
