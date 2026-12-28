@@ -3011,11 +3011,21 @@ test('bash on a full workspace disk names the reason, keeps the exit code and st
 
   const filling = await bash(disk('64k', false), { command: 'seq 1 100000; exit 4' });
   assert.equal(filling.error, true);
-  assert.match(filling.text, /^1\n2\n/);
+  assert.match(
+    filling.text,
+    /Full output: \(not saved in the workspace: No space left on device\)\]/,
+  );
+  assert.ok(!filling.text.includes(tmpdir()));
   assert.match(filling.text, ran);
   assert.match(filling.text, /may be incomplete/);
   assert.match(filling.text, /Command exited with code 4$/);
-  for (const result of [echoed, failed, filling]) assert.doesNotMatch(result.text, /did not run/);
+  const readOnly = await bash(disk('64k,ro', false), { command: 'echo ok' });
+  assert.match(
+    readOnly.text,
+    /^ok\n\n\[Nod could not write to the workspace \(Read-only file system\)\. The command ran/,
+  );
+  for (const result of [echoed, failed, filling, readOnly])
+    assert.doesNotMatch(result.text, /did not run/);
 });
 
 test('the owner command stream records exit status and output without known secrets', async (t) => {
