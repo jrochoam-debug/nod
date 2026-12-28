@@ -63,6 +63,9 @@ const discard = async (dataRoot) => {
   log(
     `  Removed ${existsSync(dataRoot) ? 'incompletely' : 'the old profile'}: ${before} free, ${await free()} after a restart of the WSL service.`,
   );
+  log(
+    `  Large files: ${(await ps("Get-ChildItem C:\\, D:\\ -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 700MB } | ForEach-Object { '{0} {1:N1} GB' -f $_.FullName, ($_.Length / 1GB) }; exit 0")).replace(/\s*\n\s*/g, ', ')}`,
+  );
 };
 const usable = (value, keep = both) =>
   value?.result === 'ready' && keep.every((name) => value.markers?.[name] === 'present');
