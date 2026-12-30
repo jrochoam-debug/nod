@@ -56,6 +56,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 # pnpm 10.34.5 vía corepack enable (con respaldo automático en Node 25/26)
 if ($nodeCmd) {
+  $env:COREPACK_ENABLE_DOWNLOAD_PROMPT = '0'
   $npmGlobalBin = Join-Path $env:APPDATA 'npm'
   if ((Test-Path $npmGlobalBin) -and ($env:Path -notlike "*$npmGlobalBin*")) {
     $env:Path = "$npmGlobalBin;$env:Path"
@@ -64,13 +65,15 @@ if ($nodeCmd) {
   $prevEap = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try {
+    Write-Host 'Verificando pnpm 10.34.5...' -ForegroundColor Cyan
     if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
       if (Get-Command corepack -ErrorAction SilentlyContinue) {
-        & cmd /c "corepack enable && corepack prepare pnpm@10.34.5 --activate" 2>$null | Out-Null
+        Write-Host 'Activando pnpm 10.34.5 con corepack...' -ForegroundColor Yellow
+        & cmd /c "corepack enable && corepack prepare pnpm@10.34.5 --activate"
       }
     }
     if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
-      Write-Host 'Instalando pnpm 10.34.5 automáticamente...' -ForegroundColor Yellow
+      Write-Host 'Instalando pnpm 10.34.5 automáticamente (verás el progreso aquí)...' -ForegroundColor Yellow
       & cmd /c "npm install -g pnpm@10.34.5 --no-audit --no-fund"
       if ((Test-Path $npmGlobalBin) -and ($env:Path -notlike "*$npmGlobalBin*")) {
         $env:Path = "$npmGlobalBin;$env:Path"
@@ -171,11 +174,11 @@ $serverReady = $false
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = 'cmd.exe'
-$psi.Arguments = '/c pnpm start'
+$psi.Arguments = '/c pnpm start 2>&1'
 $psi.WorkingDirectory = $RepoRoot
 $psi.UseShellExecute = $false
 $psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
+$psi.RedirectStandardError = $false
 $psi.CreateNoWindow = $false
 
 $proc = New-Object System.Diagnostics.Process
@@ -200,23 +203,34 @@ function Write-MaskedLine([string]$line) {
 }
 
 $deadline = (Get-Date).AddMinutes(35)
-while ((Get-Date) -lt $deadline -and -not $proc.HasExited) {
-  while (-not $proc.StandardOutput.EndOfStream -and $proc.StandardOutput.Peek() -ge 0) {
-    Write-MaskedLine ($proc.StandardOutput.ReadLine())
-  }
-  while (-not $proc.StandardError.EndOfStream -and $proc.StandardError.Peek() -ge 0) {
-    Write-MaskedLine ($proc.StandardError.ReadLine())
-  }
+$nextProbe = (Get-Date).AddSeconds(3)
+$readTask = $proc.StandardOutput.ReadLineAsync()
 
-  try {
-    $resp = Invoke-WebRequest -Uri 'http://localhost:4310/api/jarvis/launcher-status' -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
-    if ($resp.StatusCode -eq 200) {
-      $serverReady = $true
-      break
+while ((Get-Date) -lt $deadline) {
+  if ($readTask.Wait(400)) {
+    $line = $readTask.Result
+    if ($null -ne $line) {
+      Write-MaskedLine $line
+      $readTask = $proc.StandardOutput.ReadLineAsync()
+      continue
     }
-  } catch {}
+    if ($proc.HasExited) { break }
+  }
 
-  Start-Sleep -Milliseconds 700
+  if ((Get-Date) -ge $nextProbe) {
+    $nextProbe = (Get-Date).AddSeconds(2)
+    try {
+      $resp = Invoke-WebRequest -Uri 'http://localhost:4310/api/jarvis/launcher-status' -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+      if ($resp.StatusCode -eq 200) {
+        $serverReady = $true
+        break
+      }
+    } catch {}
+  }
+
+  if ($proc.HasExited -and $readTask.IsCompleted -and $null -eq $readTask.Result) {
+    break
+  }
 }
 
 $logWriter.Close()
