@@ -102,6 +102,7 @@ export function createSpeech(provider: SpeechProvider) {
       throw new SpeechSetupError();
   }
   const synthesisCache = new Map<string, { audio: GeneratedAudio; at: number }>();
+  const inFlightSynthesis = new Map<string, Promise<GeneratedAudio>>();
   const cacheTtlMs = 5 * 60_000;
   const cacheMaxEntries = 24;
   return {
@@ -174,13 +175,16 @@ export function createSpeech(provider: SpeechProvider) {
           return hit.audio;
         }
         if (hit) synthesisCache.delete(cacheKey);
+        const pending = inFlightSynthesis.get(cacheKey);
+        if (pending) return await cancellable(pending, signal);
       }
-      try {
-        const result = await cancellable(
-          provider.synthesize(text, signal, undefined, options),
-          signal,
+      const run = async (): Promise<GeneratedAudio> => {
+        const result = await provider.synthesize(
+          text,
+          cacheable ? undefined : signal,
+          undefined,
+          options,
         );
-        signal?.throwIfAborted();
         if (
           !Buffer.isBuffer(result.bytes) ||
           !result.bytes.length ||
@@ -198,6 +202,20 @@ export function createSpeech(provider: SpeechProvider) {
             synthesisCache.delete(oldest);
           }
         }
+        return result;
+      };
+      try {
+        let promise: Promise<GeneratedAudio>;
+        if (cacheable) {
+          promise = run().finally(() => {
+            if (inFlightSynthesis.get(cacheKey) === promise) inFlightSynthesis.delete(cacheKey);
+          });
+          inFlightSynthesis.set(cacheKey, promise);
+        } else {
+          promise = run();
+        }
+        const result = await cancellable(promise, signal);
+        signal?.throwIfAborted();
         return result;
       } catch (error) {
         signal?.throwIfAborted();

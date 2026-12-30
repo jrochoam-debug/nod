@@ -210,7 +210,7 @@ export function registerJarvisRoutes(
     try {
       const audio = await speech.synthesize(
         text,
-        AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]),
+        AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
         chosen ? { voice: chosen } : undefined,
       );
       return reply.header('Cache-Control', 'no-store').type(audio.mimeType).send(audio.bytes);

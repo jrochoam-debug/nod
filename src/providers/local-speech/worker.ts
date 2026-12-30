@@ -54,6 +54,7 @@ async function createSynthesizer() {
     dtype: 'q8',
     device: 'cpu',
     local_files_only: true,
+    session_options: { intraOpNumThreads: 2, interOpNumThreads: 1 },
   });
   const tokenizer = await AutoTokenizer.from_pretrained(path, { local_files_only: true });
   return { model, tokenizer };
@@ -68,14 +69,22 @@ function createTranscriber() {
   });
 }
 
-async function load(transcription = false) {
-  if (
-    (!transcriber || (!transcription && !synthesizer)) &&
-    !(await verifySpeechCache(cacheDir, false, transcription))
-  )
+async function load(mode: 'transcribe' | 'synthesize' | 'prepare_all') {
+  if (mode === 'transcribe') {
+    if (!transcriber && !(await verifySpeechCache(cacheDir, false, true, 'whisper')))
+      throw new Error('cache');
+    transcriber ??= await createTranscriber();
+    return;
+  }
+  if (mode === 'synthesize') {
+    if (!synthesizer && !(await verifySpeechCache(cacheDir, false, false, 'kokoro')))
+      throw new Error('cache');
+    synthesizer ??= await createSynthesizer();
+    return;
+  }
+  if ((!synthesizer || !transcriber) && !(await verifySpeechCache(cacheDir, false, false)))
     throw new Error('cache');
-  transcriber ??= await createTranscriber();
-  if (!transcription) synthesizer ??= await createSynthesizer();
+  synthesizer ??= await createSynthesizer();
 }
 
 async function prepare(id: number, transcription: boolean) {
@@ -134,7 +143,7 @@ async function prepare(id: number, transcription: boolean) {
       progress();
     }
   }
-  await load(transcription);
+  await load(transcription ? 'transcribe' : 'prepare_all');
   const name = transcription ? 'input-ready.json' : 'ready.json';
   await writeFile(
     join(cacheDir, `${name}.download`),
@@ -245,7 +254,7 @@ process.on('message', async (raw: unknown) => {
       await prepare(message.id, message.transcription === true);
       process.send!({ id: message.id, type: 'ready' });
     } else {
-      await load(message.method === 'transcribe');
+      await load(message.method === 'transcribe' ? 'transcribe' : 'synthesize');
       if (
         message.method === 'transcribe' &&
         message.bytes instanceof Uint8Array &&

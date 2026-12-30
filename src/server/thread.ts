@@ -3749,7 +3749,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           const baseText = speechText;
           void (async () => {
             try {
-              const bgSignal = AbortSignal.timeout(60_000);
+              const bgSignal = AbortSignal.timeout(120_000);
               let spokenInput = baseText;
               if (spokenInput.length > jarvisSummaryMaxChars) {
                 spokenInput = dependencies.summarizeSpoken

@@ -86,3 +86,6 @@ Registro completo de los cambios realizados en la rama `jarvis` sobre `n8n-io/no
   - **`src/server/speech.ts`**: caché acotada en memoria (24 entradas, 5 min, textos <= 600 caracteres) para evitar doble síntesis de CPU en frases repetidas («Déjame revisar.») y reutilizar el audio en el mensaje guardado.
   - **`src/server/trust.ts`**: `inNod` reconoce `web:jarvis` junto con `web`.
   - **`src/web/pages/jarvis/index.tsx`**: reproduce el resto del resumen hablado tras la primera frase en streaming, reutiliza adjuntos de audio existentes y muestra claramente en pantalla cualquier error si un turno falla.
+- **Eliminación de `TimeoutError (code 23)` al hablar en PCs de 8 GB RAM**:
+  - **`src/providers/local-speech/worker.ts`** y **`src/providers/local-speech/cache.ts`**: la síntesis de voz (Kokoro) ya no carga ni verifica `whisper-small` (~600 MB RAM) cuando solo se va a hablar, y acota los hilos ONNX de Kokoro (`intraOpNumThreads: 2`).
+  - **`src/server/speech.ts`**, **`src/server/jarvis.ts`** y **`src/server/thread.ts`**: deduplicación de síntesis simultáneas idénticas (`inFlightSynthesis`) y margen de timeout de 120 s para evitar reiniciar el worker en frío.

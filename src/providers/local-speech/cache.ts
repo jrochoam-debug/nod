@@ -27,7 +27,12 @@ export async function matchesSpeechFile(file: string, size: number, sha256: stri
   }
 }
 
-export async function verifySpeechCache(cacheDir: string, marker = true, transcription = false) {
+export async function verifySpeechCache(
+  cacheDir: string,
+  marker = true,
+  transcription = false,
+  onlyModel?: 'whisper' | 'kokoro',
+) {
   try {
     if (
       marker &&
@@ -37,9 +42,10 @@ export async function verifySpeechCache(cacheDir: string, marker = true, transcr
       )) !== (transcription ? localTranscriptionCacheMarker : localSpeechCacheMarker)
     )
       return false;
-    for (const model of localSpeechModels.filter(
-      (model) => !transcription || model.name === 'whisper',
-    ))
+    const selected = onlyModel
+      ? localSpeechModels.filter((model) => model.name === onlyModel)
+      : localSpeechModels.filter((model) => !transcription || model.name === 'whisper');
+    for (const model of selected)
       for (const file of model.files)
         if (
           !(await matchesSpeechFile(join(cacheDir, model.name, file.path), file.size, file.sha256))
