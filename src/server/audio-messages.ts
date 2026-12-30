@@ -50,7 +50,7 @@ export const messageInput = z
     threadId: z.uuid().optional(),
     chatClearedAt: z.iso.datetime().nullable().optional(),
     verificationRequestId: z.uuid().optional(),
-    channel: z.enum(['web', 'web:jarvis']).optional(),
+    channel: z.enum(['web', 'web:jarvis', 'web:jarvis-fast']).optional(),
   })
   .strict();
 

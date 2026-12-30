@@ -1222,7 +1222,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
         ? { type: 'activity', items: event.items }
         : event.type === 'delta' &&
             event.ownerId === ownerId &&
-            (event.channel === 'web' || event.channel === 'web:jarvis')
+            (event.channel === 'web' ||
+              event.channel === 'web:jarvis' ||
+              event.channel === 'web:jarvis-fast')
           ? {
               type: 'delta',
               threadId: event.threadId,

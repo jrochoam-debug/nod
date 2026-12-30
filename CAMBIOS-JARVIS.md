@@ -89,3 +89,6 @@ Registro completo de los cambios realizados en la rama `jarvis` sobre `n8n-io/no
 - **Eliminación de `TimeoutError (code 23)` al hablar en PCs de 8 GB RAM**:
   - **`src/providers/local-speech/worker.ts`** y **`src/providers/local-speech/cache.ts`**: la síntesis de voz (Kokoro) ya no carga ni verifica `whisper-small` (~600 MB RAM) cuando solo se va a hablar, y acota los hilos ONNX de Kokoro (`intraOpNumThreads: 2`).
   - **`src/server/speech.ts`**, **`src/server/jarvis.ts`** y **`src/server/thread.ts`**: deduplicación de síntesis simultáneas idénticas (`inFlightSynthesis`) y margen de timeout de 120 s para evitar reiniciar el worker en frío.
+- **Modo de voz instantánea en español (0 CPU / < 0.3 s) para equipos de 8 GB RAM**:
+  - **`src/shared/jarvis.ts`**, **`src/server/audio-messages.ts`**, **`src/server/app.ts`** y **`src/server/thread.ts`**: soporte del canal ligero `web:jarvis-fast` que omite la síntesis pesada de Kokoro en CPU cuando se usa voz instantánea del navegador.
+  - **`src/web/pages/jarvis/use-jarvis-voice.ts`**, **`src/web/pages/jarvis/jarvis-prefs.ts`** y **`src/web/pages/jarvis/index.tsx`**: selector `Voz: Instantánea (español)` (por defecto, usando `window.speechSynthesis` en español con respuesta inmediata, 0 MB extra de RAM y pausa anti-eco de 500 ms al reactivar micrófono) o `Alex local (CPU)` intercambiable en un clic.

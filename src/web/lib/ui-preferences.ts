@@ -8,6 +8,7 @@ type UiPreference =
   | 'nod.trace-open'
   | 'nod.trace-width'
   | 'nod.jarvis.speech-engine'
+  | 'nod.jarvis.voice-output'
   | 'nod.jarvis.silence-seconds'
   | 'nod.jarvis.dictation-mode'
   | `nod.feedback.discovery.${string}`

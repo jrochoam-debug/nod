@@ -24,6 +24,7 @@ import {
   type JarvisCoreState,
   type JarvisSpeechEngine,
   type JarvisUsageToday,
+  type JarvisVoiceOutput,
 } from '../../../shared/jarvis';
 import type { SpeechVoice } from '../../../shared/speech';
 import { plainText } from '../../../shared/plain-text';
@@ -58,9 +59,11 @@ import {
   readJarvisDictationMode,
   readJarvisSilenceSeconds,
   readJarvisSpeechEngine,
+  readJarvisVoiceOutput,
   writeJarvisDictationMode,
   writeJarvisSilenceSeconds,
   writeJarvisSpeechEngine,
+  writeJarvisVoiceOutput,
 } from './jarvis-prefs';
 import { useJarvisVoice } from './use-jarvis-voice';
 import { useJarvisWindow } from './use-jarvis-window';
@@ -106,6 +109,7 @@ export function JarvisPage({
     usePageData<JarvisUsageToday>('/api/jarvis/usage-today');
 
   const [engine, setEngine] = useState<JarvisSpeechEngine>(readJarvisSpeechEngine);
+  const [voiceOutput, setVoiceOutput] = useState<JarvisVoiceOutput>(readJarvisVoiceOutput);
   const [silenceSeconds, setSilenceSeconds] = useState<number>(readJarvisSilenceSeconds);
   const [dictationMode, setDictationMode] = useState<boolean>(readJarvisDictationMode);
   const [visualPaused, setVisualPaused] = useState(false);
@@ -221,14 +225,17 @@ export function JarvisPage({
   }, [speechData]);
 
   const voiceLabel = useMemo(() => {
+    if (voiceOutput === 'browser') return 'Instantánea (español · navegador)';
     if (!speechData?.synthesis) return 'Sin voz configurada';
     const match = speechData.voices.find((v) => v.id === effectiveVoice);
     if (!match) return effectiveVoice ?? 'Sin voz configurada';
     return `${match.name} · ${match.description}`;
-  }, [effectiveVoice, speechData]);
+  }, [effectiveVoice, speechData, voiceOutput]);
 
   const speechConfigured = Boolean(speechData?.synthesis && speechData.speechReply !== 'never');
 
+  const voiceOutputRef = useRef(voiceOutput);
+  voiceOutputRef.current = voiceOutput;
   const pendingPaymentsRef = useRef(pendingPayments);
   pendingPaymentsRef.current = pendingPayments;
   const fullscreenRef = useRef(fullscreenView);
@@ -294,7 +301,7 @@ export function JarvisPage({
           text: cleaned,
           attachmentIds: files.map((file) => file.id),
           threadId: stateRef.current?.threadId,
-          channel: 'web:jarvis',
+          channel: voiceOutputRef.current === 'browser' ? 'web:jarvis-fast' : 'web:jarvis',
           ...(replyToMessageId ? { replyToMessageId } : {}),
         });
         setDraft('');
@@ -317,6 +324,7 @@ export function JarvisPage({
 
   const voice = useJarvisVoice({
     engine,
+    voiceOutput,
     silenceSeconds,
     dictationMode,
     isActiveWindow,
@@ -760,7 +768,7 @@ export function JarvisPage({
             )}
           </div>
 
-          {speechData && !speechData.synthesis && (
+          {voiceOutput === 'server' && speechData && !speechData.synthesis && (
             <div className="jarvis-notice-banner" role="status">
               <span>
                 No hay voz configurada: las respuestas quedarán escritas hasta que descargues Alex ·
@@ -938,6 +946,23 @@ export function JarvisPage({
                     >
                       <option value="chrome">Chrome (es-CO)</option>
                       <option value="local">On this computer (Whisper small)</option>
+                    </select>
+                  </label>
+
+                  <label className="jarvis-inline-toggle">
+                    <span>Voz:</span>
+                    <select
+                      className="jarvis-silence-select"
+                      aria-label="Motor de voz de respuesta"
+                      value={voiceOutput}
+                      onChange={(event) => {
+                        const next = event.target.value === 'server' ? 'server' : 'browser';
+                        setVoiceOutput(next);
+                        writeJarvisVoiceOutput(next);
+                      }}
+                    >
+                      <option value="browser">Instantánea (español)</option>
+                      <option value="server">Alex local (CPU)</option>
                     </select>
                   </label>
                 </div>

@@ -3741,7 +3741,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       try {
         const mode = await dependencies.audioReplies?.();
         const shouldSpeak = jarvisTurn
-          ? mode !== 'never'
+          ? mode !== 'never' && turn.channel !== 'web:jarvis-fast'
           : mode === 'always' || (mode === 'voice' && voice);
         if (shouldSpeak && jarvisTurn && !questionText && finalReply) {
           // Attach spoken summary audio asynchronously so JARVIS replies appear and speak immediately

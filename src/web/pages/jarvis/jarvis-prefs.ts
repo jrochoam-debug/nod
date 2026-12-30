@@ -3,6 +3,7 @@ import {
   jarvisMaxSilenceSeconds,
   jarvisMinSilenceSeconds,
   type JarvisSpeechEngine,
+  type JarvisVoiceOutput,
 } from '../../../shared/jarvis';
 import { readUiPreference, writeUiPreference } from '../../lib/ui-preferences';
 
@@ -13,6 +14,14 @@ export function readJarvisSpeechEngine(): JarvisSpeechEngine {
 export function writeJarvisSpeechEngine(engine: JarvisSpeechEngine) {
   writeUiPreference('nod.jarvis.speech-engine', engine);
   window.dispatchEvent(new CustomEvent('nod:jarvis-speech-engine', { detail: { engine } }));
+}
+
+export function readJarvisVoiceOutput(): JarvisVoiceOutput {
+  return readUiPreference('nod.jarvis.voice-output') === 'server' ? 'server' : 'browser';
+}
+
+export function writeJarvisVoiceOutput(output: JarvisVoiceOutput) {
+  writeUiPreference('nod.jarvis.voice-output', output);
 }
 
 export function readJarvisSilenceSeconds(): number {

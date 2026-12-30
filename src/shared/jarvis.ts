@@ -12,6 +12,7 @@ export const jarvisDefaultLocalVoice = 'local:em_alex';
 
 export type JarvisCoreState = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type JarvisSpeechEngine = 'chrome' | 'local';
+export type JarvisVoiceOutput = 'browser' | 'server';
 
 export interface JarvisWindowState {
   active: boolean;
@@ -31,11 +32,15 @@ export interface JarvisUsageToday {
 }
 
 export function isWebChannel(channel: string | null | undefined): boolean {
-  return channel === 'web' || channel === 'web:jarvis';
+  return channel === 'web' || channel === 'web:jarvis' || channel === 'web:jarvis-fast';
 }
 
 export function isJarvisChannel(channel: string | null | undefined): boolean {
-  return channel === 'web:jarvis';
+  return channel === 'web:jarvis' || channel === 'web:jarvis-fast';
+}
+
+export function isJarvisFastChannel(channel: string | null | undefined): boolean {
+  return channel === 'web:jarvis-fast';
 }
 
 /**
