@@ -101,6 +101,9 @@ export function createSpeech(provider: SpeechProvider) {
     )
       throw new SpeechSetupError();
   }
+  const synthesisCache = new Map<string, { audio: GeneratedAudio; at: number }>();
+  const cacheTtlMs = 5 * 60_000;
+  const cacheMaxEntries = 24;
   return {
     get configured() {
       return provider.configured;
@@ -161,6 +164,17 @@ export function createSpeech(provider: SpeechProvider) {
     ): Promise<GeneratedAudio> {
       available(signal);
       const text = z.string().trim().min(1).max(4096).parse(input);
+      const cacheable = text.length <= 600;
+      const cacheKey = cacheable ? `${options?.voice ?? provider.defaultVoice ?? ''}\0${text}` : '';
+      if (cacheable) {
+        const hit = synthesisCache.get(cacheKey);
+        if (hit && Date.now() - hit.at < cacheTtlMs) {
+          synthesisCache.delete(cacheKey);
+          synthesisCache.set(cacheKey, hit);
+          return hit.audio;
+        }
+        if (hit) synthesisCache.delete(cacheKey);
+      }
       try {
         const result = await cancellable(
           provider.synthesize(text, signal, undefined, options),
@@ -175,6 +189,14 @@ export function createSpeech(provider: SpeechProvider) {
           !/^[\w.-]{1,100}$/.test(result.fileName)
         ) {
           throw new Error('Invalid audio response.');
+        }
+        if (cacheable) {
+          synthesisCache.set(cacheKey, { audio: result, at: Date.now() });
+          while (synthesisCache.size > cacheMaxEntries) {
+            const oldest = synthesisCache.keys().next().value;
+            if (oldest === undefined) break;
+            synthesisCache.delete(oldest);
+          }
         }
         return result;
       } catch (error) {

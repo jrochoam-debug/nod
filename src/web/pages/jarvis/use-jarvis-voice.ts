@@ -128,13 +128,30 @@ export function useJarvisVoice({
   const stoppingMicIntentRef = useRef<'send' | 'pause' | 'cancel' | null>(null);
 
   // TTS playback queue refs
-  const ttsQueueRef = useRef<Array<{ text: string; voice?: string | null }>>([]);
+  const ttsQueueRef = useRef<Array<{ text: string; voice?: string | null; audioUrl?: string }>>([]);
   const ttsRunningRef = useRef(false);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsUrlRef = useRef<string | null>(null);
   const ttsMeterRafRef = useRef<number | null>(null);
-  const ttsAudioCtxRef = useRef<AudioContext | null>(null);
+  const ttsSharedCtxRef = useRef<AudioContext | null>(null);
+  const ttsSourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const ttsAnalyserNodeRef = useRef<AnalyserNode | null>(null);
+
+  const unlockAudio = useCallback(() => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!ttsSharedCtxRef.current || ttsSharedCtxRef.current.state === 'closed') {
+        ttsSharedCtxRef.current = new AudioCtx();
+      }
+      if (ttsSharedCtxRef.current.state === 'suspended') {
+        void ttsSharedCtxRef.current.resume().catch(() => {});
+      }
+    } catch {}
+  }, []);
 
   const clearSilenceTimer = useCallback(() => {
     if (silenceTimerRef.current !== null) {
@@ -513,6 +530,7 @@ export function useJarvisVoice({
 
   const openMicrophone = useCallback(async () => {
     if (!activeWindowRef.current || micOpenRef.current) return;
+    unlockAudio();
     setVoiceError('');
     committedDraftRef.current = draftRef.current.trim();
     lastInterimRef.current = '';
@@ -580,6 +598,18 @@ export function useJarvisVoice({
       window.cancelAnimationFrame(ttsMeterRafRef.current);
       ttsMeterRafRef.current = null;
     }
+    if (ttsSourceNodeRef.current) {
+      try {
+        ttsSourceNodeRef.current.disconnect();
+      } catch {}
+      ttsSourceNodeRef.current = null;
+    }
+    if (ttsAnalyserNodeRef.current) {
+      try {
+        ttsAnalyserNodeRef.current.disconnect();
+      } catch {}
+      ttsAnalyserNodeRef.current = null;
+    }
     if (ttsAudioRef.current) {
       ttsAudioRef.current.onended = null;
       ttsAudioRef.current.onerror = null;
@@ -592,10 +622,6 @@ export function useJarvisVoice({
     if (ttsUrlRef.current) {
       URL.revokeObjectURL(ttsUrlRef.current);
       ttsUrlRef.current = null;
-    }
-    if (ttsAudioCtxRef.current) {
-      void ttsAudioCtxRef.current.close().catch(() => {});
-      ttsAudioCtxRef.current = null;
     }
     ttsRunningRef.current = false;
     speakingRef.current = false;
@@ -635,54 +661,78 @@ export function useJarvisVoice({
     setRevealedCaption('');
 
     try {
-      const response = await apiResponse('/api/jarvis/speak', {
-        method: 'POST',
-        body: JSON.stringify({
-          text: next.text,
-          voice: next.voice ?? selectedVoiceRef.current,
-        }),
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        throw new Error('speech_failed');
+      let playbackUrl = next.audioUrl ?? '';
+      if (!playbackUrl) {
+        const response = await apiResponse('/api/jarvis/speak', {
+          method: 'POST',
+          body: JSON.stringify({
+            text: next.text,
+            voice: next.voice ?? selectedVoiceRef.current,
+          }),
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error('speech_failed');
+        }
+        const blob = await response.blob();
+        controller.signal.throwIfAborted();
+        playbackUrl = URL.createObjectURL(blob);
+        ttsUrlRef.current = playbackUrl;
       }
-      const blob = await response.blob();
-      controller.signal.throwIfAborted();
-      const url = URL.createObjectURL(blob);
-      ttsUrlRef.current = url;
-      const audio = new Audio(url);
+
+      const audio = new Audio(playbackUrl);
       ttsAudioRef.current = audio;
 
       speakingRef.current = true;
       setSpeaking(true);
 
-      // Attach Web Audio analyser to drive WebGL speaking pulse
+      // Only connect Web Audio analyser if the shared AudioContext is actively running.
+      // Never route HTMLAudioElement through a suspended AudioContext (which mutes playback in Chrome).
+      let analyserAttached = false;
       try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new AudioCtx();
-        ttsAudioCtxRef.current = ctx;
-        const src = ctx.createMediaElementSource(audio);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
-        analyser.connect(ctx.destination);
-        const buf = new Uint8Array(analyser.fftSize);
-        const tickAudio = () => {
-          if (!speakingRef.current || ttsAudioRef.current !== audio) return;
-          analyser.getByteTimeDomainData(buf);
-          let sum = 0;
-          for (const sample of buf) {
-            const v = (sample - 128) / 128;
-            sum += v * v;
-          }
-          audioLevelRef.current = Math.min(1, Math.sqrt(sum / buf.length) * 4.5);
+        const ctx = ttsSharedCtxRef.current;
+        if (ctx && ctx.state === 'suspended') {
+          await Promise.race([
+            ctx.resume().catch(() => {}),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 120)),
+          ]);
+        }
+        if (ctx && ctx.state === 'running') {
+          const src = ctx.createMediaElementSource(audio);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          analyser.connect(ctx.destination);
+          ttsSourceNodeRef.current = src;
+          ttsAnalyserNodeRef.current = analyser;
+          analyserAttached = true;
+          const buf = new Uint8Array(analyser.fftSize);
+          const tickAudio = () => {
+            if (!speakingRef.current || ttsAudioRef.current !== audio) return;
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (const sample of buf) {
+              const v = (sample - 128) / 128;
+              sum += v * v;
+            }
+            audioLevelRef.current = Math.min(1, Math.sqrt(sum / buf.length) * 4.5);
+            ttsMeterRafRef.current = window.requestAnimationFrame(tickAudio);
+          };
           ttsMeterRafRef.current = window.requestAnimationFrame(tickAudio);
-        };
-        ttsMeterRafRef.current = window.requestAnimationFrame(tickAudio);
+        }
       } catch {
-        audioLevelRef.current = 0.45;
+        analyserAttached = false;
+      }
+
+      if (!analyserAttached) {
+        const startAt = performance.now();
+        const tickFallback = () => {
+          if (!speakingRef.current || ttsAudioRef.current !== audio) return;
+          const t = (performance.now() - startAt) * 0.008;
+          audioLevelRef.current = 0.34 + 0.22 * Math.abs(Math.sin(t) * Math.cos(t * 0.63));
+          ttsMeterRafRef.current = window.requestAnimationFrame(tickFallback);
+        };
+        ttsMeterRafRef.current = window.requestAnimationFrame(tickFallback);
       }
 
       const words = next.text.split(/\s+/).filter(Boolean);
@@ -703,7 +753,12 @@ export function useJarvisVoice({
           setRevealedCaption(next.text);
           resolve();
         };
-        void audio.play().catch(() => {
+        void audio.play().catch((playErr) => {
+          if (playErr instanceof DOMException && playErr.name === 'NotAllowedError') {
+            setVoiceError(
+              'Chrome bloqueó el sonido automático. Haz clic en el núcleo para activarlo.',
+            );
+          }
           setRevealedCaption(next.text);
           resolve();
         });
@@ -716,13 +771,21 @@ export function useJarvisVoice({
         window.cancelAnimationFrame(ttsMeterRafRef.current);
         ttsMeterRafRef.current = null;
       }
+      if (ttsSourceNodeRef.current) {
+        try {
+          ttsSourceNodeRef.current.disconnect();
+        } catch {}
+        ttsSourceNodeRef.current = null;
+      }
+      if (ttsAnalyserNodeRef.current) {
+        try {
+          ttsAnalyserNodeRef.current.disconnect();
+        } catch {}
+        ttsAnalyserNodeRef.current = null;
+      }
       if (ttsUrlRef.current) {
         URL.revokeObjectURL(ttsUrlRef.current);
         ttsUrlRef.current = null;
-      }
-      if (ttsAudioCtxRef.current) {
-        void ttsAudioCtxRef.current.close().catch(() => {});
-        ttsAudioCtxRef.current = null;
       }
       ttsAudioRef.current = null;
       ttsAbortRef.current = null;
@@ -742,7 +805,7 @@ export function useJarvisVoice({
   }, [closeMicrophone, openMicrophone]);
 
   const speakText = useCallback(
-    (text: string, options?: { interrupt?: boolean; voice?: string | null }) => {
+    (text: string, options?: { interrupt?: boolean; voice?: string | null; audioUrl?: string }) => {
       const clean = text.trim();
       if (!clean || !activeWindowRef.current) return;
       if (!speechConfiguredRef.current) {
@@ -753,7 +816,11 @@ export function useJarvisVoice({
       if (options?.interrupt) {
         stopSpeaking();
       }
-      ttsQueueRef.current.push({ text: clean, voice: options?.voice });
+      ttsQueueRef.current.push({
+        text: clean,
+        voice: options?.voice,
+        audioUrl: options?.audioUrl,
+      });
       void pumpTtsQueue();
     },
     [pumpTtsQueue, stopSpeaking],
@@ -775,6 +842,10 @@ export function useJarvisVoice({
       clearSilenceTimer();
       stopMicHardware();
       stopSpeaking();
+      if (ttsSharedCtxRef.current && ttsSharedCtxRef.current.state !== 'closed') {
+        void ttsSharedCtxRef.current.close().catch(() => {});
+        ttsSharedCtxRef.current = null;
+      }
     };
   }, [clearSilenceTimer, stopMicHardware, stopSpeaking]);
 
@@ -788,6 +859,7 @@ export function useJarvisVoice({
     revealedCaption,
     voiceError,
     audioLevelRef,
+    unlockAudio,
     openMicrophone,
     closeMicrophone,
     stopSpeaking,

@@ -3743,7 +3743,51 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         const shouldSpeak = jarvisTurn
           ? mode !== 'never'
           : mode === 'always' || (mode === 'voice' && voice);
-        if (shouldSpeak) {
+        if (shouldSpeak && jarvisTurn && !questionText && finalReply) {
+          // Attach spoken summary audio asynchronously so JARVIS replies appear and speak immediately
+          const replyId = finalReply.id;
+          const baseText = speechText;
+          void (async () => {
+            try {
+              const bgSignal = AbortSignal.timeout(60_000);
+              let spokenInput = baseText;
+              if (spokenInput.length > jarvisSummaryMaxChars) {
+                spokenInput = dependencies.summarizeSpoken
+                  ? await dependencies.summarizeSpoken(spokenInput, bgSignal)
+                  : truncateSpokenSummary(spokenInput, jarvisSummaryMaxChars);
+                spokenInput = truncateSpokenSummary(spokenInput, jarvisSummaryMaxChars);
+              }
+              const savedVoice = await dependencies.speechVoice?.();
+              const preferredVoice =
+                !savedVoice &&
+                dependencies.speech.voices?.some((v) => v.id === jarvisDefaultLocalVoice)
+                  ? jarvisDefaultLocalVoice
+                  : (savedVoice ?? undefined);
+              const audio = await dependencies.speech.synthesize(
+                spokenInput,
+                bgSignal,
+                preferredVoice ? { voice: preferredVoice } : undefined,
+              );
+              await transaction(async (client) => {
+                const artifact = await artifacts.storeArtifact(
+                  audio.bytes,
+                  audio.fileName,
+                  audio.mimeType,
+                  threadId,
+                  client,
+                );
+                await client.query(
+                  "UPDATE messages SET attachments = jsonb_build_array($3::jsonb) || COALESCE(attachments, '[]'::jsonb) WHERE id=$1 AND owner_id=$2",
+                  [replyId, ownerId, JSON.stringify(artifact)],
+                );
+              }, pool);
+              refresh();
+            } catch (error) {
+              if (!(error instanceof SpeechLanguageError))
+                logFailure('jarvis_speech_attach_failed', error, { threadId, turnId });
+            }
+          })();
+        } else if (shouldSpeak) {
           let spokenInput = speechText;
           if (jarvisTurn && spokenInput.length > jarvisSummaryMaxChars) {
             spokenInput = dependencies.summarizeSpoken
@@ -3775,24 +3819,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                 threadId,
                 client,
               );
-              if (jarvisTurn) {
-                await client.query(
-                  "UPDATE messages SET attachments = jsonb_build_array($3::jsonb) || COALESCE(attachments, '[]'::jsonb) WHERE id=$1 AND owner_id=$2",
-                  [finalReply.id, ownerId, JSON.stringify(artifact)],
-                );
-              } else {
-                await insertAssistantMessage(
-                  client,
-                  ref,
-                  '',
-                  [artifact],
-                  undefined,
-                  finalReply.id,
-                  undefined,
-                  undefined,
-                  dependencies.analytics,
-                );
-              }
+              await insertAssistantMessage(
+                client,
+                ref,
+                '',
+                [artifact],
+                undefined,
+                finalReply.id,
+                undefined,
+                undefined,
+                dependencies.analytics,
+              );
             });
             refresh();
           }

@@ -29,6 +29,7 @@ import type { SpeechVoice } from '../../../shared/speech';
 import { plainText } from '../../../shared/plain-text';
 import type { ActiveStream } from '../../lib/streams';
 import { apiResponse, errorMessage, post } from '../../lib/api';
+import { ownedArtifactUrl } from '../../lib/attachment-url';
 import { usePageData } from '../../hooks/use-page-data';
 import { Button } from '../../ui/button';
 import {
@@ -126,8 +127,9 @@ export function JarvisPage({
   const lastSendTimeRef = useRef<number | null>(null);
   const waitPhraseTimerRef = useRef<number | null>(null);
   const waitPhraseSpokenRef = useRef(false);
-  const spokenFirstSentenceTurnsRef = useRef(new Set<string>());
+  const spokenFirstSentenceTurnsRef = useRef(new Map<string, string>());
   const spokenMessageIdsRef = useRef(new Set<string>());
+  const reportedFailedTurnsRef = useRef(new Set<string>());
   const announcedApprovalIdsRef = useRef(new Set<string>());
   const announcedQuestionIdsRef = useRef(new Set<string>());
   const announcedCompletedTasksRef = useRef(new Set<string>());
@@ -337,6 +339,8 @@ export function JarvisPage({
   closeMicRef.current = () => voice.closeMicrophone('silent');
   speakRef.current = voice.speakText;
 
+  const speakText = voice.speakText;
+
   // Immediate first-sentence TTS as soon as streaming response has its first complete sentence
   useEffect(() => {
     if (!isActiveWindow || !activeStream) return;
@@ -351,17 +355,21 @@ export function JarvisPage({
     if (spokenFirstSentenceTurnsRef.current.has(activeStream.turnId)) return;
     const firstSentence = extractFirstReadySentence(activeStream.text);
     if (!firstSentence) return;
-    spokenFirstSentenceTurnsRef.current.add(activeStream.turnId);
-    voice.speakText(truncateSpokenSummary(firstSentence, jarvisSummaryMaxChars));
-  }, [activeStream, isActiveWindow, voice]);
+    const spoken = truncateSpokenSummary(firstSentence, jarvisSummaryMaxChars);
+    spokenFirstSentenceTurnsRef.current.set(activeStream.turnId, spoken);
+    speakText(spoken);
+  }, [activeStream, isActiveWindow, speakText]);
 
-  // Speak completed replies (if not already spoken while streaming), approvals, questions, and background tasks ONCE
+  // Speak completed replies (if not already spoken while streaming), surface failed turns, approvals, questions, and background tasks ONCE
   useEffect(() => {
     if (!state) return;
     if (!initializedAnnouncementsRef.current) {
       initializedAnnouncementsRef.current = true;
       for (const m of messages) {
         if (m.role === 'assistant') spokenMessageIdsRef.current.add(m.id);
+      }
+      for (const t of turns) {
+        if (t.status === 'failed') reportedFailedTurnsRef.current.add(t.id);
       }
       for (const a of pendingApprovals) announcedApprovalIdsRef.current.add(a.approvalId);
       for (const q of pendingQuestions) announcedQuestionIdsRef.current.add(q.messageId);
@@ -374,6 +382,22 @@ export function JarvisPage({
     }
 
     if (!isActiveWindow) return;
+
+    // Surface any failed turn instead of staying silently stuck after "Déjame revisar"
+    for (const turn of turns) {
+      if (turn.status === 'failed' && !reportedFailedTurnsRef.current.has(turn.id)) {
+        reportedFailedTurnsRef.current.add(turn.id);
+        if (waitPhraseTimerRef.current !== null) {
+          window.clearTimeout(waitPhraseTimerRef.current);
+          waitPhraseTimerRef.current = null;
+        }
+        lastSendTimeRef.current = null;
+        const msg =
+          turn.error?.trim() || 'El modelo no pudo completar la respuesta. Intenta de nuevo.';
+        setStatusNotice({ kind: 'error', text: msg });
+        speakText('Hubo un error al procesar tu solicitud. Revisa el aviso en pantalla.');
+      }
+    }
 
     // New assistant final reply
     const latestAssistant = messages.findLast(
@@ -395,8 +419,21 @@ export function JarvisPage({
         jarvisSummaryMaxChars,
       );
       if (summary) {
-        if (!turnId || !spokenFirstSentenceTurnsRef.current.has(turnId)) {
-          voice.speakText(summary);
+        const alreadySpoken = turnId ? spokenFirstSentenceTurnsRef.current.get(turnId) : undefined;
+        if (!alreadySpoken) {
+          const attachedAudio = latestAssistant.attachments.find((att) =>
+            att.mimeType.startsWith('audio/'),
+          );
+          speakText(summary, {
+            audioUrl:
+              attachedAudio && ownedArtifactUrl(attachedAudio.url) ? attachedAudio.url : undefined,
+          });
+        } else if (
+          summary.length > alreadySpoken.length + 12 &&
+          summary.toLowerCase().startsWith(alreadySpoken.toLowerCase())
+        ) {
+          const remainder = summary.slice(alreadySpoken.length).trim();
+          if (remainder) speakText(remainder);
         }
       }
       void refreshUsage();
@@ -406,7 +443,7 @@ export function JarvisPage({
     for (const approval of pendingApprovals) {
       if (!announcedApprovalIdsRef.current.has(approval.approvalId)) {
         announcedApprovalIdsRef.current.add(approval.approvalId);
-        voice.speakText(`Necesito tu aprobación para ${approval.title}.`);
+        speakText(`Necesito tu aprobación para ${approval.title}.`);
       }
     }
 
@@ -415,7 +452,7 @@ export function JarvisPage({
       if (!announcedQuestionIdsRef.current.has(q.messageId)) {
         announcedQuestionIdsRef.current.add(q.messageId);
         const text = truncateSpokenSummary(plainText(q.text), jarvisSummaryMaxChars);
-        if (text) voice.speakText(text);
+        if (text) speakText(text);
       }
     }
 
@@ -425,7 +462,7 @@ export function JarvisPage({
         const key = `${task.id}:${task.closedAt}`;
         if (!announcedCompletedTasksRef.current.has(key)) {
           announcedCompletedTasksRef.current.add(key);
-          voice.speakText(`Terminó la tarea en segundo plano: ${task.title}.`);
+          speakText(`Terminó la tarea en segundo plano: ${task.title}.`);
         }
       }
     }
@@ -435,9 +472,10 @@ export function JarvisPage({
     pendingApprovals,
     pendingQuestions,
     refreshUsage,
+    speakText,
     state,
     tasks,
-    voice,
+    turns,
   ]);
 
   // Auto-open fullscreen browser handoff or payment when requested by Nod
@@ -529,6 +567,7 @@ export function JarvisPage({
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
+      voice.unlockAudio();
       voice.resetVoiceDraftState();
       void handleSendMessage(draft);
     }
@@ -705,6 +744,7 @@ export function JarvisPage({
             silenceHeld={voice.silenceHeld}
             visualPaused={visualPaused}
             onTapCore={() => {
+              voice.unlockAudio();
               if (voice.speaking) voice.stopSpeaking();
             }}
             onDropFiles={(files) => void handleUploadFiles(files)}
@@ -780,6 +820,7 @@ export function JarvisPage({
                 variant="secondary"
                 disabled={sending || (!draft.trim() && !attachments.length)}
                 onClick={() => {
+                  voice.unlockAudio();
                   voice.resetVoiceDraftState();
                   void handleSendMessage(draft);
                 }}

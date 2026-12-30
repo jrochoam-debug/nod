@@ -23,6 +23,7 @@ import {
 } from './owner-instructions.ts';
 
 import { createTrustReview } from './trust-review.ts';
+import { isWebChannel } from '../shared/jarvis.ts';
 import { recordedTitle } from './action-presentation.ts';
 import { shorten } from '../shared/text.ts';
 import { spendingLimitReached } from './ledger.ts';
@@ -432,7 +433,7 @@ export function createTrust(options: {
   async function inNod(turn: TurnRef) {
     const origin = await turnOrigin(turn.turnId);
     if (!origin) throw new Error('This turn is no longer running.');
-    return origin.channel === 'web';
+    return isWebChannel(origin.channel);
   }
 
   async function readOnly(
