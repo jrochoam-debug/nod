@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param()
 
@@ -56,22 +56,27 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 # pnpm 10.34.5 vía corepack enable (con respaldo automático en Node 25/26)
 if ($nodeCmd) {
+  $npmGlobalBin = Join-Path $env:APPDATA 'npm'
+  if ((Test-Path $npmGlobalBin) -and ($env:Path -notlike "*$npmGlobalBin*")) {
+    $env:Path = "$npmGlobalBin;$env:Path"
+  }
   $pnpmReady = $false
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
   try {
-    if (-not (Get-Command corepack -ErrorAction SilentlyContinue)) {
-      Write-Host 'Instalando corepack para activar pnpm 10.34.5...' -ForegroundColor Yellow
-      & npm install -g corepack 2>$null | Out-Null
+    if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+      if (Get-Command corepack -ErrorAction SilentlyContinue) {
+        & cmd /c "corepack enable && corepack prepare pnpm@10.34.5 --activate" 2>$null | Out-Null
+      }
     }
-    if (Get-Command corepack -ErrorAction SilentlyContinue) {
-      & corepack enable 2>$null | Out-Null
-      & corepack prepare pnpm@10.34.5 --activate 2>$null | Out-Null
+    if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+      Write-Host 'Instalando pnpm 10.34.5 automáticamente...' -ForegroundColor Yellow
+      & cmd /c "npm install -g pnpm@10.34.5 --no-audit --no-fund"
+      if ((Test-Path $npmGlobalBin) -and ($env:Path -notlike "*$npmGlobalBin*")) {
+        $env:Path = "$npmGlobalBin;$env:Path"
+      }
     }
-    $pnpmCmd = Get-Command pnpm -ErrorAction SilentlyContinue
-    if (-not $pnpmCmd) {
-      Write-Host 'Instalando pnpm 10.34.5 directamente...' -ForegroundColor Yellow
-      & npm install -g pnpm@10.34.5 2>$null | Out-Null
-    }
-    $pnpmVer = (& pnpm --version 2>$null).Trim()
+    $pnpmVer = ((& cmd /c "pnpm --version" 2>$null) -join '').Trim()
     if ($pnpmVer) {
       $pnpmReady = $true
       if ($pnpmVer -eq '10.34.5') {
@@ -80,37 +85,43 @@ if ($nodeCmd) {
         Write-Host "[AVISO] pnpm detectado: $pnpmVer (esperado 10.34.5)." -ForegroundColor Yellow
       }
     }
-  } catch {}
+  } finally {
+    $ErrorActionPreference = $prevEap
+  }
   if (-not $pnpmReady) {
     $missing += 'pnpm 10.34.5 (ejecuta "npm install -g pnpm@10.34.5" en PowerShell)'
   }
 }
 
-# Docker Desktop abierto con Compose v2 y Buildx (NO se modifica la memoria de Docker)
+# Docker Desktop abierto con Compose v2+ y Buildx (NO se modifica la memoria de Docker)
 $dockerCmd = Get-Command docker -ErrorAction SilentlyContinue
 if (-not $dockerCmd) {
   $missing += 'Docker Desktop con Compose v2 y Buildx -> https://www.docker.com/products/docker-desktop/'
 } else {
   $dockerRunning = $false
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
   try {
     & docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { $dockerRunning = $true }
-  } catch {}
-  if (-not $dockerRunning) {
-    $missing += 'Docker Desktop debe estar abierto y listo antes de continuar -> https://www.docker.com/products/docker-desktop/'
-  } else {
-    $composeOut = (& docker compose version 2>$null) -join ' '
-    $buildxOut = (& docker buildx version 2>$null) -join ' '
-    if ($composeOut -notmatch 'v2\.') {
-      $missing += 'Docker Compose v2 -> actualiza Docker Desktop en https://www.docker.com/products/docker-desktop/'
+    if (-not $dockerRunning) {
+      $missing += 'Docker Desktop debe estar abierto y listo antes de continuar -> https://www.docker.com/products/docker-desktop/'
     } else {
-      Write-Host "[OK] $composeOut" -ForegroundColor Green
+      $composeOut = ((& docker compose version 2>$null) -join ' ').Trim()
+      $buildxOut = ((& docker buildx version 2>$null) -join ' ').Trim()
+      if ($composeOut -notmatch 'v?([2-9]|\d{2,})\.') {
+        $missing += 'Docker Compose v2+ -> actualiza Docker Desktop en https://www.docker.com/products/docker-desktop/'
+      } else {
+        Write-Host "[OK] $composeOut" -ForegroundColor Green
+      }
+      if (-not $buildxOut) {
+        $missing += 'Docker Buildx -> actualiza Docker Desktop en https://www.docker.com/products/docker-desktop/'
+      } else {
+        Write-Host "[OK] $buildxOut" -ForegroundColor Green
+      }
     }
-    if (-not $buildxOut) {
-      $missing += 'Docker Buildx -> actualiza Docker Desktop en https://www.docker.com/products/docker-desktop/'
-    } else {
-      Write-Host "[OK] $buildxOut" -ForegroundColor Green
-    }
+  } finally {
+    $ErrorActionPreference = $prevEap
   }
 }
 
