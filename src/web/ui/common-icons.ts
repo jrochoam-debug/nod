@@ -18,6 +18,7 @@ import {
   externalPath,
   gaugePath,
   italicPath,
+  jarvisCorePath,
   keyPath,
   linkPath,
   listNumberedPath,
@@ -72,6 +73,7 @@ export const DownloadSimpleIcon = nodIcon(downloadPath);
 export const FileTextIcon = nodIcon(sheetPath);
 export const GaugeIcon = nodIcon(gaugePath);
 export const GearIcon = nodIcon(settingsPath);
+export const JarvisCoreIcon = nodIcon(jarvisCorePath);
 export const KeyIcon = nodIcon(keyPath);
 export const LinkBreakIcon = nodIcon(unlinkPath);
 export const LinkIcon = nodIcon(linkPath);

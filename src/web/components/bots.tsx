@@ -22,7 +22,7 @@ import {
   SquaresFourIcon,
   FileTextIcon,
   CircleNotchIcon,
-  MicrophoneIcon,
+  JarvisCoreIcon,
   PlusIcon,
   PaperPlaneTiltIcon,
   GearIcon,
@@ -379,15 +379,17 @@ export function BotNav({
           <GearIcon size="nav" aria-hidden="true" />
           <span>Settings</span>
         </button>
-        <a
-          href="/jarvis"
-          className="bot-foot-item"
-          aria-current={path === '/jarvis' ? 'page' : undefined}
-          onClick={link('/jarvis')}
-        >
-          <MicrophoneIcon size="nav" aria-hidden="true" />
-          <span>JARVIS</span>
-        </a>
+        <Tooltip content={rail ? 'JARVIS' : undefined} side="right">
+          <a
+            href="/jarvis"
+            className="bot-foot-item"
+            aria-current={path === '/jarvis' ? 'page' : undefined}
+            onClick={link('/jarvis')}
+          >
+            <JarvisCoreIcon size="nav" aria-hidden="true" />
+            <span>JARVIS</span>
+          </a>
+        </Tooltip>
         {desktopSettingsAvailable() && (
           <Suspense fallback={null}>
             <DesktopUpdateButton rail={rail} />

@@ -16,6 +16,9 @@ import {
 import { createJarvisWindowCoordinator } from '../src/server/jarvis.ts';
 import { events, type ServerEvent } from '../src/server/events.ts';
 import { localSpeechModels } from '../src/providers/local-speech/models.ts';
+import { firstInstruction } from '../src/runtime/prompt.ts';
+import { sidebarItems } from '../src/web/lib/navigation.ts';
+import { jarvisCorePath } from '../src/web/ui/nod-icons.ts';
 
 describe('JARVIS shared helpers', () => {
   it('extracts first paragraph stripped of markdown and caps spoken summaries at 300 chars', () => {
@@ -152,5 +155,39 @@ describe('Local Whisper small q8 model configuration', () => {
     assert.equal(whisper.repository, 'onnx-community/whisper-small');
     assert.ok(whisper.files.some((f) => f.path === 'onnx/encoder_model_quantized.onnx'));
     assert.ok(whisper.files.some((f) => f.path === 'onnx/decoder_model_merged_quantized.onnx'));
+  });
+});
+
+describe('JARVIS modular integration and isolation', () => {
+  it('places JARVIS immediately after Vault as the last sidebar item with its own energy-core icon', () => {
+    const vaultIdx = sidebarItems.findIndex((item) => item.path === '/vault');
+    const jarvisIdx = sidebarItems.findIndex((item) => item.path === '/jarvis');
+    assert.ok(vaultIdx >= 0);
+    assert.equal(jarvisIdx, vaultIdx + 1);
+    assert.equal(jarvisIdx, sidebarItems.length - 1);
+    assert.equal(sidebarItems[jarvisIdx]?.label, 'JARVIS');
+    assert.ok(jarvisCorePath.startsWith('M') && jarvisCorePath.length > 40);
+  });
+
+  it('injects JARVIS executive assistant persona only when context.jarvis is true', () => {
+    const base = {
+      threadId: 'thread-1',
+      turnId: 'turn-1',
+      sessionId: 'session-1',
+      prompt: 'Analiza las opciones del proyecto',
+      history: [],
+      attachments: [],
+    } as unknown as Parameters<typeof firstInstruction>[0];
+
+    const normalPrompt = firstInstruction({ ...base, channel: 'web' }, false, new Set());
+    assert.equal(normalPrompt.includes('jarvisVoiceMode'), false);
+
+    const jarvisPrompt = firstInstruction(
+      { ...base, channel: 'web:jarvis', jarvis: true },
+      false,
+      new Set(),
+    );
+    assert.equal(jarvisPrompt.includes('jarvisVoiceMode'), true);
+    assert.equal(jarvisPrompt.includes('asistente inteligente de alto nivel'), true);
   });
 });

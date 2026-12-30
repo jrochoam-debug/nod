@@ -72,4 +72,9 @@ Registro completo de los cambios realizados en la rama `jarvis` sobre `n8n-io/no
 
 ## Arreglos posteriores
 
-_(Anotar aquí cada ajuste que hagamos después de la instalación inicial.)_
+- **Ícono exclusivo de núcleo de energía, armonización con el diseño de Nod e identidad de asistente ejecutivo**:
+  - **`src/web/ui/nod-icons.ts`** y **`src/web/ui/common-icons.ts`**: diseño e integración del ícono vectorial exclusivo `JarvisCoreIcon` (`jarvisCorePath`), minimalista tipo núcleo de energía en el mismo lenguaje `16x16` (`strokeWidth: 1.25`) de Nod.
+  - **`src/web/components/bots.tsx`**: reemplazo del ícono genérico de micrófono por `JarvisCoreIcon` en la última posición del menú lateral izquierdo (inmediatamente después de `Vault` en `sidebarItems` y como último elemento del panel lateral), con soporte de `Tooltip` en modo barra colapsada (`rail`) y sin alterar los demás módulos.
+  - **`src/web/pages/jarvis/jarvis.css`** y **`src/web/pages/jarvis/index.tsx`**: emblema `JarvisCoreIcon` en la cabecera y alineación completa con los tokens CSS de Nod (`--surface-base`, `--surface-raised`, `--color-text`, `--border`, `--card-radius`, `--shadow-composer`, etc.) con soporte nativo para tema claro y tema oscuro (`:root[data-theme='dark']`).
+  - **`src/runtime/prompt.ts`**: enriquecimiento de la identidad de JARVIS (solo cuando `context.jarvis === true`, dejando a Nod normal intacto) como asistente inteligente de alto nivel orientado a análisis, organización/ejecución de tareas, toma de decisiones, gestión de proyectos y continuidad contextual.
+  - **`tests/jarvis.test.ts`**: pruebas adicionales para posición en barra lateral tras `Vault`, validez del ícono `jarvisCorePath` y aislamiento total del prompt de JARVIS frente al chat normal de Nod.

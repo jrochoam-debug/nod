@@ -43,3 +43,8 @@
   - [x] `pnpm run check` (`check:apps`, `typecheck`, `lint`, `format:check`), `pnpm run build` y `tests/jarvis.test.ts` (10/10 aprobadas).
   - [x] Escribir `CAMBIOS-JARVIS.md`.
   - [x] Publicar rama `jarvis` en GitHub: `https://github.com/jrochoam-debug/nod` (rama `jarvis`).
+- [x] **Parte 8 — Integración estética y modular con Nod (ícono núcleo de energía, temas claro/oscuro e identidad ejecutiva):**
+  - [x] Ícono exclusivo `JarvisCoreIcon` (`jarvisCorePath`) estilo núcleo de energía minimalista en la última posición del menú lateral (inmediatamente después de `Vault` en `sidebarItems`, con tooltip en modo rail).
+  - [x] Armonización de `jarvis.css` con tokens de diseño de Nod (`theme.css`) y soporte completo para tema claro y oscuro (`data-theme="dark"`).
+  - [x] Identidad de asistente inteligente de alto nivel aislada estrictamente a `context.jarvis === true` sin afectar el comportamiento normal de Nod.
+  - [x] Pruebas unitarias de posición de navegación, ícono y aislamiento de prompt.

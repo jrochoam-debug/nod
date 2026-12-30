@@ -32,6 +32,7 @@ import { apiResponse, errorMessage, post } from '../../lib/api';
 import { usePageData } from '../../hooks/use-page-data';
 import { Button } from '../../ui/button';
 import {
+  JarvisCoreIcon,
   MicrophoneIcon,
   PaperclipIcon,
   PaperPlaneTiltIcon,
@@ -574,8 +575,11 @@ export function JarvisPage({
     <section className="jarvis-shell" lang="es" aria-label="Interfaz de voz JARVIS">
       <header className="jarvis-topbar">
         <div className="jarvis-brand">
+          <span className="jarvis-brand-emblem" aria-hidden="true">
+            <JarvisCoreIcon size="md" aria-hidden="true" />
+          </span>
           <h1>JARVIS</h1>
-          <span className="jarvis-brand-sub">Interfaz de voz en español · mismo Nod</span>
+          <span className="jarvis-brand-sub">Asistente inteligente de voz · mismo Nod</span>
         </div>
         <div className="jarvis-top-actions">
           <button
