@@ -54,19 +54,35 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   Write-Host "[OK] $gitVer" -ForegroundColor Green
 }
 
-# pnpm 10.34.5 vía corepack enable
+# pnpm 10.34.5 vía corepack enable (con respaldo automático en Node 25/26)
 if ($nodeCmd) {
+  $pnpmReady = $false
   try {
-    & corepack enable 2>$null | Out-Null
-    & corepack prepare pnpm@10.34.5 --activate 2>$null | Out-Null
-    $pnpmVer = (& pnpm --version 2>$null).Trim()
-    if ($pnpmVer -eq '10.34.5') {
-      Write-Host "[OK] pnpm $pnpmVer (Corepack)" -ForegroundColor Green
-    } else {
-      Write-Host "[AVISO] pnpm detectado: $pnpmVer (esperado 10.34.5). Corepack lo ajustará automáticamente." -ForegroundColor Yellow
+    if (-not (Get-Command corepack -ErrorAction SilentlyContinue)) {
+      Write-Host 'Instalando corepack para activar pnpm 10.34.5...' -ForegroundColor Yellow
+      & npm install -g corepack 2>$null | Out-Null
     }
-  } catch {
-    $missing += 'pnpm 10.34.5 (ejecuta "corepack enable" en PowerShell como administrador)'
+    if (Get-Command corepack -ErrorAction SilentlyContinue) {
+      & corepack enable 2>$null | Out-Null
+      & corepack prepare pnpm@10.34.5 --activate 2>$null | Out-Null
+    }
+    $pnpmCmd = Get-Command pnpm -ErrorAction SilentlyContinue
+    if (-not $pnpmCmd) {
+      Write-Host 'Instalando pnpm 10.34.5 directamente...' -ForegroundColor Yellow
+      & npm install -g pnpm@10.34.5 2>$null | Out-Null
+    }
+    $pnpmVer = (& pnpm --version 2>$null).Trim()
+    if ($pnpmVer) {
+      $pnpmReady = $true
+      if ($pnpmVer -eq '10.34.5') {
+        Write-Host "[OK] pnpm $pnpmVer" -ForegroundColor Green
+      } else {
+        Write-Host "[AVISO] pnpm detectado: $pnpmVer (esperado 10.34.5)." -ForegroundColor Yellow
+      }
+    }
+  } catch {}
+  if (-not $pnpmReady) {
+    $missing += 'pnpm 10.34.5 (ejecuta "npm install -g pnpm@10.34.5" en PowerShell)'
   }
 }
 
