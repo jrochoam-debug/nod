@@ -401,6 +401,17 @@ export function AppsCard({
   );
 }
 
+function readableConversationText(source: string): string {
+  return source
+    .replace(/\r\n?/g, '\n')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export function ConversationCard({
   messages,
   streamingText,
@@ -435,7 +446,7 @@ export function ConversationCard({
         <div ref={scrollerRef} className="jarvis-convo-scroll">
           {visible.map((msg) => {
             const audioFiles = msg.attachments.filter((a) => a.mimeType.startsWith('audio/'));
-            const text = plainText(msg.displayText ?? msg.text);
+            const text = readableConversationText(msg.displayText ?? msg.text);
             return (
               <div key={msg.id} className="jarvis-convo-entry" data-role={msg.role}>
                 <span className="jarvis-convo-label">
@@ -459,7 +470,7 @@ export function ConversationCard({
           {streamingText && (
             <div className="jarvis-convo-entry" data-role="assistant">
               <span className="jarvis-convo-label">JARVIS</span>
-              <p className="jarvis-convo-text">{plainText(streamingText)}</p>
+              <p className="jarvis-convo-text">{readableConversationText(streamingText)}</p>
             </div>
           )}
         </div>

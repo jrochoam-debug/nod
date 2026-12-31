@@ -15,13 +15,14 @@ function pickBestSpanishBrowserVoice(): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices();
   const es = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
   if (!es.length) return null;
+  const localEs = es.filter((v) => v.localService);
+  const pool = localEs.length ? localEs : es;
   return (
-    es.find((v) => /google/i.test(v.name) && /es[-_](us|419|co|es)/i.test(v.lang)) ??
-    es.find((v) => /google/i.test(v.name)) ??
-    es.find((v) => /natural|neural|online/i.test(v.name)) ??
-    es.find((v) => v.lang.toLowerCase() === 'es-co') ??
-    es.find((v) => /es[-_](419|mx|us)/i.test(v.lang)) ??
-    es[0] ??
+    pool.find((v) => /natural|neural/i.test(v.name)) ??
+    pool.find((v) => v.lang.toLowerCase() === 'es-co') ??
+    pool.find((v) => /es[-_](mx|419|us|co)/i.test(v.lang)) ??
+    pool.find((v) => /es[-_]es/i.test(v.lang)) ??
+    pool[0] ??
     null
   );
 }
@@ -767,9 +768,11 @@ export function useJarvisVoice({
 
         await new Promise<void>((resolve) => {
           let settled = false;
+          let startDelayTimer: number | null = null;
           const finish = () => {
             if (settled) return;
             settled = true;
+            if (startDelayTimer !== null) window.clearTimeout(startDelayTimer);
             setRevealedCaption(next.text);
             resolve();
           };
@@ -778,8 +781,16 @@ export function useJarvisVoice({
             window.clearTimeout(safety);
             finish();
           };
-          utter.onerror = () => {
+          utter.onerror = (event) => {
             window.clearTimeout(safety);
+            const code = event?.error;
+            if (code && code !== 'canceled' && code !== 'interrupted') {
+              setVoiceError(
+                code === 'not-allowed'
+                  ? 'Chrome bloqueó el sonido. Haz clic en «Probar sonido» o permite Sonido en el ícono a la izquierda de la dirección web.'
+                  : `No se pudo reproducir la voz del navegador (${code}). Revisa el volumen de Windows o prueba «Probar sonido».`,
+              );
+            }
             finish();
           };
           controller.signal.addEventListener(
@@ -793,9 +804,24 @@ export function useJarvisVoice({
             },
             { once: true },
           );
+          const beginSpeak = () => {
+            if (settled || controller.signal.aborted) return;
+            try {
+              if (synth.paused) synth.resume();
+              synth.speak(utter);
+            } catch {
+              window.clearTimeout(safety);
+              finish();
+            }
+          };
           try {
-            synth.cancel();
-            synth.speak(utter);
+            // Avoid Chrome bug where synchronous cancel() immediately before speak() drops the new utterance
+            if (synth.speaking || synth.pending) {
+              synth.cancel();
+              startDelayTimer = window.setTimeout(beginSpeak, 60);
+            } else {
+              beginSpeak();
+            }
           } catch {
             window.clearTimeout(safety);
             finish();

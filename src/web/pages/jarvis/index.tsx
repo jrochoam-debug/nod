@@ -632,6 +632,19 @@ export function JarvisPage({
           <button
             type="button"
             className="jarvis-top-btn"
+            onClick={() => {
+              voice.unlockAudio();
+              setStatusNotice(null);
+              voice.speakText('Hola, el sonido de JARVIS está funcionando correctamente.', {
+                interrupt: true,
+              });
+            }}
+          >
+            <span>Probar sonido</span>
+          </button>
+          <button
+            type="button"
+            className="jarvis-top-btn"
             onClick={() => setVisualPaused((prev) => !prev)}
           >
             {visualPaused ? (
