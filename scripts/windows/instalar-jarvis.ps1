@@ -159,7 +159,43 @@ if (Test-Path $shortcutScript) {
   & $shortcutScript
 }
 
-# 5. Arrancar Nod con pnpm start, registrar log ocultando #access= y copiar enlace al portapapeles
+# 5. Liberar el puerto 4310 si había una versión anterior de Nod corriendo
+$oldListeners = New-Object 'System.Collections.Generic.HashSet[int]'
+try {
+  $conns = Get-NetTCPConnection -LocalPort 4310 -State Listen -ErrorAction SilentlyContinue
+  foreach ($c in $conns) {
+    if ($c.OwningProcess -gt 0 -and $c.OwningProcess -ne $PID) {
+      [void]$oldListeners.Add([int]$c.OwningProcess)
+    }
+  }
+} catch {}
+if ($oldListeners.Count -eq 0) {
+  try {
+    $netLines = & netstat -ano 2>$null | Select-String -Pattern ':4310\s+.*LISTENING\s+(\d+)'
+    foreach ($m in $netLines) {
+      if ($m.Matches.Count -gt 0) {
+        $procId = [int]$m.Matches[0].Groups[1].Value
+        if ($procId -gt 0 -and $procId -ne $PID) {
+          [void]$oldListeners.Add($procId)
+        }
+      }
+    }
+  } catch {}
+}
+if ($oldListeners.Count -gt 0) {
+  Write-Host 'Deteniendo instancia anterior de Nod en el puerto 4310 antes de reiniciar...' -ForegroundColor Yellow
+  foreach ($oldPid in $oldListeners) {
+    try { & taskkill /PID $oldPid /T /F 2>$null | Out-Null } catch {}
+    try { Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue } catch {}
+  }
+  for ($i = 0; $i -lt 10; $i++) {
+    $stillBusy = Get-NetTCPConnection -LocalPort 4310 -State Listen -ErrorAction SilentlyContinue
+    if (-not $stillBusy) { break }
+    Start-Sleep -Milliseconds 500
+  }
+}
+
+# 6. Arrancar Nod con pnpm start, registrar log ocultando #access= y copiar enlace al portapapeles
 $logDir = Join-Path $RepoRoot '.local\logs'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $logFile = Join-Path $logDir 'nod-server.log'
